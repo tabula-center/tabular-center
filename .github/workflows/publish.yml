@@ -2,7 +2,8 @@
 # one registry per job, each job holding only its own registry's credentials.
 #
 #   nix run .#release -- 0.1.0   # by hand: VERSION, manifests, verify, tag v0.1.0
-#   git push --follow-tags       # by hand: this workflow, and swift-mirror, run
+#   git push origin HEAD
+#   git push origin v0.1.0       # by hand: this workflow, and swift-mirror, run
 #
 # Security, in the order it matters (RELEASING.md has the setup):
 # - crates.io uses trusted publishing: GitHub's OIDC identity for this job is

@@ -1388,7 +1388,9 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   rejected by GitHub in a job-level `if` and invalidated the whole file.
 - **`publish.yml`: one registry per job, each holding only its own
   credentials** -- what `nix run .#publish -- --execute` does by hand, after
-  `nix run .#release` and `git push --follow-tags`. In the order it matters:
+  `nix run .#release`, `git push origin HEAD` and `git push origin vX.Y.Z`
+  (not `--follow-tags`, which would also push every other unpushed annotated
+  tag reachable from the branch). In the order it matters:
   crates.io uses trusted publishing (GitHub's OIDC identity, `id-token:
   write`, exchanged for a token revoked when the job ends; crates.io's entry
   names this repository, workflow file and the `crates-io` environment, and
@@ -1709,7 +1711,17 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   whatever the host cached; and runs `nix flake check`, not the host's
   `tools/verify`, as the definition of green (a host run once failed
   `rust-gui` offline on a crate missing from `~/.cargo`). Releasing the
-  version the tree already carries commits nothing and tags `HEAD`.
+  version the tree already carries commits nothing and tags `HEAD`, but only
+  after `VERSION` and the Rust workspace version both equal the requested
+  version -- a tag that disagrees would be refused later by the workflows,
+  once it had already been pushed. Before the long check it fails if any
+  local `v*` tag is missing on origin, so a forgotten tag cannot sit unpushed
+  and later go out with a newer one.
+- The push is `git push origin HEAD` and then `git push origin vX.Y.Z`, not
+  `--follow-tags`: `--follow-tags` pushes every unpushed annotated tag
+  reachable from the branch, which is how a forgotten earlier tag was once
+  published alongside a newer one. `publish --execute` uses the same two
+  pushes when it ships Swift.
 - `publish --only rust|kotlin|swift` publishes one ecosystem, so each CI job
   holds one registry's credentials. Rust is one crate (`macro_rules!` ships
   in the library that declares it). Kotlin is five artifacts in one Central

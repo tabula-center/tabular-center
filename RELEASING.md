@@ -173,8 +173,17 @@ above it. Kotlin publishes compiled jars and needs neither.
 `.github/workflows/publish.yml` runs on the release tag and does what
 `nix run .#publish -- --execute` does, one registry per job, each holding only
 its own credentials. The order of work is still: `nix run .#release -- X.Y.Z`
-by hand, review, `git push --follow-tags`. The tag starts `publish` (crates.io,
-and Maven Central once enabled) and `swift-mirror` (Swift).
+by hand, review, then push only that release:
+
+```sh
+git push origin HEAD
+git push origin vX.Y.Z
+```
+
+`--follow-tags` is not used: it also pushes every other unpushed annotated
+tag reachable from the branch, so a forgotten earlier tag can go out with a
+newer one. The tag starts `publish` (crates.io, and Maven Central once
+enabled) and `swift-mirror` (Swift).
 
 ### The upstream job
 
