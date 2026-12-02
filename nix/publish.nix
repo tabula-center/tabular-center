@@ -11,8 +11,10 @@
 # burned forever on crates.io) and opt-in. `release` will not tag if VERSION
 # or the Rust workspace version does not equal the requested version, or if
 # any other local v* tag is missing on origin. `publish --execute` pushes
-# HEAD and only v$version, not every unpushed tag. RELEASING.md is the
-# procedure; ARCHITECTURE.md 16 says why each step is shaped as it is.
+# HEAD and only v$version, not every unpushed tag. `publish` pins the Kotlin
+# JDK the way `.#verify` does, so a host or CI-image JAVA_HOME cannot choose
+# the Gradle JVM. RELEASING.md is the procedure; ARCHITECTURE.md 16 says
+# why each step is shaped as it is.
 ctx:
 
 let
@@ -113,6 +115,8 @@ in
     name = "tabular-center-publish";
     runtimeInputs = commonInputs ++ rustInputs ++ kotlinInputs ++ swiftInputs ++ [ pkgs.curl pkgs.zip ];
     text = ''
+      export JAVA_HOME="${toolchains.kotlin.env.JAVA_HOME}"
+      export TABULAR_CENTER_JDK_HOME="${toolchains.kotlin.env.JAVA_HOME}"
       execute=0
       only=""
       while [ $# -gt 0 ]; do

@@ -1552,13 +1552,15 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   assumed it, and `nix run .#docs` from a subdirectory failed on
   `./tools/docs: No such file` -- the bug was in all four apps at the time.
 - **Apps pin what the host would otherwise choose.** An app runs on the host,
-  so it inherits the host's `JAVA_HOME` -- GitHub's Ubuntu image sets
-  Temurin 17 -- and Gradle on 17 failed to load a KSP processor compiled by
-  the pinned 21 ("class file version 65.0"); the Gradle apps set the pinned
-  JDK. `writeShellApplication` prepends its inputs to `PATH` and falls back
-  to the host's, which on macOS is BSD `find` and `sed`, so apps that edit
-  files list the GNU tools. The root apps run the Swift setup (runtime
-  library path, `NIX_CC`) the Swift checks run.
+  so it inherits the host's `JAVA_HOME` -- GitHub's Ubuntu image set
+  Temurin 17, and later Temurin 25 -- and Gradle on 17 failed to load a KSP
+  processor compiled by the pinned 21 ("class file version 65.0"), while
+  Gradle 8.14 on 25 failed at start with the image's version string. The
+  Gradle apps (`verify`, `gradle-lock`, `publish`) set the pinned JDK;
+  `release` does not run Gradle. `writeShellApplication` prepends its inputs
+  to `PATH` and falls back to the host's, which on macOS is BSD `find` and
+  `sed`, so apps that edit files list the GNU tools. The root apps run the
+  Swift setup (runtime library path, `NIX_CC`) the Swift checks run.
 - **The docs preview.** Jekyll is only in the `docs` app: it is the one
   consumer, and a shell would put Ruby on every Rust developer's path. The
   app regenerates `doc/` before serving -- a preview of something the
