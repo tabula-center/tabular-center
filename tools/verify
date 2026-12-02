@@ -153,7 +153,15 @@ step_renderings_agree() {
             continue
         fi
         mkdir -p "$scratch/$lang"
-        if TABULAR_CENTER_NESTED=1 TABULAR_CENTER_RENDER_DIR="$scratch/$lang" "$sc" "$lang-render"; then
+        if [ "$lang" = rust ] && [ -n "${TABULAR_CENTER_RUST_LINKER:-}" ]; then
+            env -u DEVELOPER_DIR -u SDKROOT \
+                TABULAR_CENTER_NESTED=1 TABULAR_CENTER_RENDER_DIR="$scratch/$lang" \
+                "$sc" "$lang-render"
+        else
+            TABULAR_CENTER_NESTED=1 TABULAR_CENTER_RENDER_DIR="$scratch/$lang" \
+                "$sc" "$lang-render"
+        fi
+        if [ "$?" -eq 0 ]; then
             if [ -n "$(ls -A "$scratch/$lang")" ]; then
                 present+=("$lang")
             fi

@@ -5,7 +5,7 @@
 ctx:
 
 let
-  inherit (ctx) toolchains allInputs allSetup mkCheck;
+  inherit (ctx) toolchains allInputs allSetup mkCheck pkgs lib;
   verify = name: mkCheck name [ ] "./tools/verify ${name}";
 in
 {
@@ -32,6 +32,10 @@ in
 
   renderings-agree = mkCheck "renderings-agree" allInputs ''
     ${allSetup}
+    ${lib.optionalString pkgs.stdenv.isDarwin ''
+      export CARGO_TARGET_${pkgs.stdenv.hostPlatform.rust.cargoEnvVarTarget}_LINKER="${pkgs.stdenv.cc}/bin/cc"
+      export TABULAR_CENTER_RUST_LINKER=1
+    ''}
     ./tools/verify renderings-agree
   '';
 

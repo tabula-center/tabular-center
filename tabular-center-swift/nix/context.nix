@@ -1,9 +1,10 @@
 # The Swift toolchain and the check builder, per system, threaded through
-# this directory as `ctx`. nixpkgs' Swift is assembled here from its separate
-# parts -- wrapper, corelibs, runtime library path, NIX_CC -- in the one
-# arrangement that compiles and runs on Linux and Darwin; each choice, and the
-# failure that forced it, is ARCHITECTURE.md 16, "Nix: Swift". A check sees
-# this directory, spec/ and .editorconfig.
+# this directory as `ctx`. nixpkgs' Swift 6.4 ships Dispatch, Foundation and
+# XCTest inside `swift`; the separate corelibs packages exclude Darwin and
+# abort evaluation there. The runtime path, NIX_CC and binutils are the rest
+# of the arrangement that compiles and runs on Linux and Darwin; each choice,
+# and the failure that forced it, is ARCHITECTURE.md 16, "Nix: Swift". A check
+# sees this directory, spec/ and .editorconfig.
 { self, system, nixpkgs, nixpkgs-swift }:
 
 let
@@ -51,28 +52,17 @@ let
 
   swiftChecked = swiftAvailable;
 
-  swiftCorelibs = lib.optionals (builtins.hasAttr "swiftPackages" swiftPkgsSet) (
-    lib.filter (x: x != null) (
-      map (n: swiftPkgsSet.swiftPackages.${n} or null) [
-        "Dispatch"
-        "Foundation"
-        "FoundationNetworking"
-        "XCTest"
-        "swift-corelibs-libdispatch"
-      ]
-    )
-  );
-
   swiftLibOnly = lib.optionals (builtins.hasAttr "swiftPackages" swiftPkgsSet) (
     lib.filter (x: x != null) (
       map (n: swiftPkgsSet.swiftPackages.${n} or null) [ "swift-unwrapped" ]
     )
   );
 
-  swiftBase = lib.optionals swiftAvailable (
-    [ swiftPkgsSet.swift swiftPkgsSet.binutils swiftPkgsSet.stdenv.cc ]
-    ++ swiftCorelibs
-  );
+  swiftBase = lib.optionals swiftAvailable [
+    swiftPkgsSet.swift
+    swiftPkgsSet.binutils
+    swiftPkgsSet.stdenv.cc
+  ];
 
   swiftBaseLibraryPath = lib.concatStringsSep ":" (
     lib.concatMap (p: [ "${p}/lib" "${p}/lib/swift/linux" ]) (swiftBase ++ swiftLibOnly)
