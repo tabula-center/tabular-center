@@ -23,7 +23,7 @@ jobs:
         run: nix run .#swift-lock -- --check
 
   check-darwin:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
