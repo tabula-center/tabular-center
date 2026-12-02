@@ -13,6 +13,13 @@
 # root. Each step's output is teed into one ledger, every skip is reprinted
 # before the verdict, and failed steps are named again at the end. Why each
 # step is built as it is: ARCHITECTURE.md 16, "The checks, step by step".
+#
+# On Darwin, steps that would `swift run` call swift_run instead: it builds,
+# rewrites /nix/store/.../lib/swift/macosx/ install names to /usr/lib/swift,
+# re-signs the product if that left the signature stale, and runs with
+# --skip-build. nixpkgs' Swift 5.10 runtime dylibs in the store carry invalid
+# ad-hoc signatures; dyld kills the process (Code Signature Invalid). Why:
+# ARCHITECTURE.md 16, "The checks, step by step".
 set -uo pipefail
 
 cd "$(dirname "$0")/../.." || exit 1
@@ -89,6 +96,55 @@ swift_paths() {
     local scratch="$1"
     printf '%s' "--scratch-path $scratch/build --cache-path $scratch/cache \
 --config-path $scratch/config --security-path $scratch/security"
+}
+
+swift_fix_runtime() {
+    [ "$(uname -s)" = Darwin ] || return 0
+    local bin="$1" f dep fixed=0
+    if ! command -v otool >/dev/null 2>&1 || ! command -v install_name_tool >/dev/null 2>&1; then
+        echo "note: no otool/install_name_tool; nix store Swift runtime paths left as built"
+        return 0
+    fi
+    for f in "$bin"/*; do
+        [ -f "$f" ] || continue
+        case "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" in
+            cffaedfe|cafebabe|bebafeca) ;;
+            *) continue ;;
+        esac
+        while IFS= read -r dep; do
+            [ -n "$dep" ] || continue
+            install_name_tool -change "$dep" "/usr/lib/swift/${dep##*/}" "$f" || return 1
+            fixed=1
+        done < <(otool -L "$f" 2>/dev/null | awk 'NR > 1 { print $1 }' \
+            | grep '^/nix/store/[^/]*/lib/swift/macosx/' || true)
+        if [ "$fixed" -eq 1 ] && command -v codesign >/dev/null 2>&1 \
+            && ! codesign --verify "$f" >/dev/null 2>&1; then
+            codesign --force --sign - "$f" >/dev/null 2>&1 || return 1
+        fi
+        fixed=0
+    done
+}
+
+swift_run() {
+    if [ "$(uname -s)" != Darwin ]; then
+        "$SWIFT" run "$@"
+        return
+    fi
+    local opts=() product="" a
+    while [ $# -gt 0 ]; do
+        a="$1"
+        case "$a" in
+            -c|--configuration|--scratch-path|--cache-path|--config-path|--security-path|--package-path|-Xswiftc|-Xlinker|-Xcc|-Xcxx)
+                opts+=("$a" "${2:-}"); shift; [ $# -gt 0 ] && shift ;;
+            -*) opts+=("$a"); shift ;;
+            *) product="$a"; shift; break ;;
+        esac
+    done
+    local bin
+    "$SWIFT" build ${opts[@]+"${opts[@]}"} --product "$product" || return $?
+    bin="$("$SWIFT" build ${opts[@]+"${opts[@]}"} --show-bin-path 2>/dev/null)" || return 1
+    swift_fix_runtime "$bin" || return 1
+    "$SWIFT" run --skip-build ${opts[@]+"${opts[@]}"} "$product" "$@"
 }
 
 step_swift_macro_support() {
@@ -215,7 +271,7 @@ step_swift() {
     fi
 
     # shellcheck disable=SC2046  # word splitting is what swift_paths is for
-    out="$( (cd tabular-center-swift && "$SWIFT" run -c release $(swift_paths "$scratch") tabular-center-check) 2>&1 )"
+    out="$( (cd tabular-center-swift && swift_run -c release $(swift_paths "$scratch") tabular-center-check) 2>&1 )"
     rc=$?
     printf '%s\n' "$out"
     rm -rf "$scratch"
@@ -266,7 +322,7 @@ step_swift_macros() {
             | grep -v "^tabular-center-check.*Fetching https://" \
             | grep -v "is not accessible or not writable, disabling user-level cache"
         echo "ok   swift macros"
-        (cd tabular-center-swift/macros && "$SWIFT" run "${args[@]:1}" TabularCenterMacroSyntaxCheck) || return 1
+        (cd tabular-center-swift/macros && swift_run "${args[@]:1}" TabularCenterMacroSyntaxCheck) || return 1
         return 0
     fi
 
@@ -322,7 +378,7 @@ step_swift_examples() {
     local out rc=0 one ex failed=() replay=""
     for ex in traffic-light timer retry login observable-counter spec-check; do
         # shellcheck disable=SC2046
-        out="$( (cd tabular-center-swift/examples && "$SWIFT" run -c release \
+        out="$( (cd tabular-center-swift/examples && swift_run -c release \
             $(swift_paths "$scratch") "$ex") 2>&1 )"
         one=$?
         printf '%s\n' "$out"
@@ -356,7 +412,7 @@ step_swift_codegen() {
     gen="$scratch/emitted"
 
     # shellcheck disable=SC2046
-    out="$( (cd tabular-center-swift && "$SWIFT" run -c release $(swift_paths "$scratch") \
+    out="$( (cd tabular-center-swift && swift_run -c release $(swift_paths "$scratch") \
         tabular-center-codegen-check "--emit=$gen") 2>&1 )"
     rc=$?
     printf '%s\n' "$out"
@@ -430,7 +486,7 @@ step_swift_conformance() {
 
     local out rc
     # shellcheck disable=SC2046
-    out="$( (cd tabular-center-swift && "$SWIFT" run -c release $(swift_paths "$scratch") \
+    out="$( (cd tabular-center-swift && swift_run -c release $(swift_paths "$scratch") \
         tabular-center-conformance ../spec/conformance) 2>&1 )"
     rc=$?
     printf '%s\n' "$out"
@@ -594,14 +650,17 @@ step_swift_render() {
         local sw
         sw="$(mktemp -d)"
         swift_home "$sw"
+        local out rc
         # shellcheck disable=SC2046
-        if (cd tabular-center-swift && "$SWIFT" run -c release $(swift_paths "$sw") \
-            tabular-center-conformance ../spec/conformance "--emit=$TABULAR_CENTER_RENDER_DIR") >/dev/null 2>&1; then
-            rm -rf "$sw"
-            return 0
-        fi
+        out="$( (cd tabular-center-swift && swift_run -c release $(swift_paths "$sw") \
+            tabular-center-conformance ../spec/conformance "--emit=$TABULAR_CENTER_RENDER_DIR") 2>&1 )"
+        rc=$?
         rm -rf "$sw"
-        return 1
+        if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$out" | tail -40
+            return 1
+        fi
+        return 0
     fi
     echo "skip renderings-agree (swift: \$SWIFT not found)"
 }

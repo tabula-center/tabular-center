@@ -2106,6 +2106,17 @@ way it is when that is not obvious:
   pointed somewhere writable. It reports the swiftc in use, its version, and
   whether the runtime library is reachable before running anything, and names
   a triple mismatch as such.
+- On Darwin, every step that would `swift run` goes through `swift_run`
+  instead: it builds, rewrites any `/nix/store/.../lib/swift/macosx/`
+  install names to `/usr/lib/swift`, re-signs the product if that left
+  the signature stale, and then runs with `--skip-build`. Several of
+  nixpkgs' Swift 5.10 runtime dylibs (libswiftObservation among them,
+  which TabularCenter pulls in through ObservableStore) carry an ad-hoc
+  signature that no longer matches their bytes -- nix rewrites install
+  names after signing -- and dyld's first read of that file is killed
+  with "Code Signature Invalid" (Killed: 9, nothing on stderr). macOS
+  ships the same libraries. `swift-render` prints the command's output
+  on failure; swallowing it hid the kill.
 - `swift-compile-fail` typechecks fixtures against the built module, outside
   any target. `swift-codegen` validates, emits to scratch, then compiles every
   machine in one module with complete implementations and requires incomplete
