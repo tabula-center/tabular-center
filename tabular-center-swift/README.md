@@ -34,10 +34,9 @@ toolchain accommodations rather than design changes:
   the tests running at all. The cost is no `swift test` integration and no
   per-test isolation.
 
-  **XCTest turned out to be available after all.** `swift-corelibs-xctest` is
-  in nixpkgs; the original `no such module 'XCTest'` was because it was not in
-  the inputs, and `swiftCorelibs` now names it. So this is a live choice rather
-  than a constraint, and the harness stays:
+  **XCTest turned out to be available after all.** Swift 6.4 ships it inside
+  `swift`; the original `no such module 'XCTest'` was a missing input. The
+  harness stays anyway, a live choice rather than a constraint:
 
   - It works, and it is the same shape as the Kotlin side, which makes the
     three implementations read alike.
@@ -72,18 +71,17 @@ in Glibc, and importing a C module is precisely what keeps breaking here.
   toolchain, but it reports *module* search paths and on nixpkgs does not
   contain libdispatch at all — which is why it was not enough on its own.
 
-  The corelibs — Dispatch, Foundation, XCTest — are **separate derivations**
-  from the `swift` wrapper, so `${swift}/lib/swift/linux` does not exist.
+  Swift 6.4 ships Dispatch, Foundation and XCTest inside `swift`, under
+  `lib/swift/linux`, which is where `swiftLibraryPath` finds `libdispatch.so`.
+  The separate `swift-corelibs-*` packages exclude Darwin, and evaluating them
+  fails `nix flake check` on aarch64-darwin.
 
   `swift-unwrapped` is a trap here. Its `lib` output is wanted, but putting the
   package in the inputs shadows `swift-wrapper/bin/swiftc`, and the unwrapped
   compiler does not know nix's target triple. It is in `swiftLibOnly`, which
   contributes to the library path and never to PATH. `tools/verify swift` now
   prints which `swiftc` it is using, because the two are indistinguishable from
-  the version string. They
-  are named explicitly in `swiftCorelibs` (`tabular-center-swift/nix/context.nix`), guarded with
-  `or null` so the set can differ between nixpkgs revisions without breaking
-  eval.
+  the version string.
 
   If it still is not found, `tabular-center-swift/tools/swift-probe` prints what the toolchain
   advertises, which `LD_LIBRARY_PATH` entries actually contain

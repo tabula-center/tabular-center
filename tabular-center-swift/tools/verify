@@ -265,9 +265,9 @@ step_swift() {
         echo "note: swift runtime at $found"
     else
         echo "note: libdispatch.so is not on LD_LIBRARY_PATH, and was not found"
-        echo "      under the toolchain's resource path either. On nixpkgs the"
-        echo "      corelibs are separate derivations from the swift wrapper;"
-        echo "      see swiftCorelibs in tabular-center-swift/nix/context.nix."
+        echo "      under the toolchain's resource path either. Swift 6.4 keeps"
+        echo "      it in swift's lib/swift/linux; see swiftLibraryPath in"
+        echo "      tabular-center-swift/nix/context.nix."
     fi
 
     # shellcheck disable=SC2046  # word splitting is what swift_paths is for

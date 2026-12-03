@@ -1384,8 +1384,11 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   network is not a check).
 - **`check-darwin` runs the whole flake on macOS** because macro plugins and
   SwiftPM are toolchain-version sensitive and the Darwin toolchain is the
-  primary Swift one. It is ungated: an earlier `if: hashFiles(...)` was
-  rejected by GitHub in a job-level `if` and invalidated the whole file.
+  primary Swift one. The runner is `macos-26`: nixpkgs Swift 6.4's host
+  plugins, `libTestingMacros.dylib` among them, are built for macOS 26, and
+  dyld refuses a plugin newer than the running OS. It is ungated: an earlier
+  `if: hashFiles(...)` was rejected by GitHub in a job-level `if` and
+  invalidated the whole file.
 - **`publish.yml`: one registry per job, each holding only its own
   credentials** -- what `nix run .#publish -- --execute` does by hand, after
   `nix run .#release`, `git push origin HEAD` and `git push origin vX.Y.Z`
@@ -1642,10 +1645,13 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   `x86_64-unknown-linux-gnu`, and "could not find module '_Concurrency'" is
   really a triple mismatch. Every Swift part comes from one nixpkgs, since
   two generations disagree about the host triple ("glibc not found" was the
-  cause, not noise). The corelibs are separate derivations from the `swift`
-  wrapper, so the runtime path is built from them, by Nix, rather than from
-  `swift` or from `swiftc -print-target-info`, which reports module paths
-  and not where `libdispatch.so` is. `swift-unwrapped` contributes its
+  cause, not noise). Swift 6.4's `swift` output contains Dispatch, Foundation
+  and XCTest, libraries included, under `lib/swift/linux`. The separate
+  `swift-corelibs-*` packages are not in that set's platforms for Darwin, so
+  naming them aborts evaluation on aarch64-darwin. The runtime path is built
+  from `swift`, by Nix, rather than from `swiftc -print-target-info`, which
+  reports module paths and not where `libdispatch.so` is. `swift-unwrapped`
+  contributes its
   libraries only: its `bin` shadowed the wrapper's swiftc and reintroduced
   the triple mismatch. The compile inputs are one named list used twice,
   because the augmented SwiftPM needs them and is itself part of the full
@@ -1658,6 +1664,15 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   re-opens `/dev/fd/63` by path after the pipe behind it is gone, and fails
   with "The file '63' couldn't be opened ... Bad file descriptor". Linux's
   default is already off, which is why only `check-darwin` saw it.
+  **Rust in `renderings-agree` does not link against Swift's SDK.** Swift 6.4
+  propagates `apple-sdk_27` into any derivation that lists `swift`, and that
+  SDK's `libSystem.tbd` names an `arm64e.x1` slice the stdenv linker cannot
+  read. The stub is then skipped and every libSystem symbol is missing;
+  `_writev`, referenced from Rust's std, is the one at the end of the log.
+  The Rust render links with the stdenv `cc` and with `DEVELOPER_DIR` and
+  `SDKROOT` cleared for that invocation only. Swift's own render keeps the
+  SDK. Rust-only checks never received it, which is why only the combined
+  check failed.
 - **The Swift checks run on Linux** too, since that packaging was untangled;
   Darwin remains the primary toolchain (§13). Only Swift shells set
   `LD_LIBRARY_PATH`, a blunt instrument. The Swift shell opens at the root,
@@ -1774,7 +1789,12 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
     `files-2.1/<group>/<name>/<version>/<sha1>/<file>`, which is a Maven
     coordinate and so a repository path, tried against each declared
     repository in Gradle's order until one serves matching bytes (a mirror
-    serving different bytes under the same path is rejected). Per-platform
+    serving different bytes under the same path is rejected). A timeout or
+    a refused response is retried before the next repository: Maven Central
+    and the plugin portal often serve one artifact, and a single failed GET
+    recorded the portal URL for `lifecycle-runtime` and `jspecify` module
+    files whose bytes had not changed, which the check called a stale lock.
+    Per-platform
     Compose natives are resolved for every platform the checks run on
     (`resolveForLock`, `-PdesktopTarget`), because a lock holding one
     platform's fails the others. The Gradle version is recorded in the lock,
@@ -2015,7 +2035,9 @@ way it is when that is not obvious:
   a `skip` line and none) and the directories are diffed pairwise against
   the first present. Fewer than two implementations is a failure: one agreeing
   with itself is not a comparison. It also checks the fixtures table of
-  `spec/diagnostics-coverage.md` against the lints just rendered.
+  `spec/diagnostics-coverage.md` against the lints just rendered. On Darwin
+  the Rust render links with the stdenv compiler, not Swift's propagated
+  SDK (§16, "Nix: Swift").
 - `no-bless`: no command in a `verify` script or `nix/` mentions a bless flag
   or variable -- a definition of green that can rewrite what it compares
   against passes by construction. Not hypothetical: `swift-codegen` once took
