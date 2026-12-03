@@ -1789,7 +1789,12 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
     `files-2.1/<group>/<name>/<version>/<sha1>/<file>`, which is a Maven
     coordinate and so a repository path, tried against each declared
     repository in Gradle's order until one serves matching bytes (a mirror
-    serving different bytes under the same path is rejected). Per-platform
+    serving different bytes under the same path is rejected). A timeout or
+    a refused response is retried before the next repository: Maven Central
+    and the plugin portal often serve one artifact, and a single failed GET
+    recorded the portal URL for `lifecycle-runtime` and `jspecify` module
+    files whose bytes had not changed, which the check called a stale lock.
+    Per-platform
     Compose natives are resolved for every platform the checks run on
     (`resolveForLock`, `-PdesktopTarget`), because a lock holding one
     platform's fails the others. The Gradle version is recorded in the lock,
