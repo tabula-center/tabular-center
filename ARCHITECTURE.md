@@ -1599,6 +1599,13 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
 
 ### Nix: Kotlin
 
+- **Gradle is pinned to 8.14.4.** `pkgs.gradle` is whichever release nixpkgs
+  currently ships (26.11 ships 8.14.8). The lock records the version that
+  resolved its artifacts, so a nixpkgs bump either fails `gradle lock is
+  current` or, if the lock is rewritten, upgrades Gradle. The pin is
+  `gradle-packages.mkGradle` with the official `-bin.zip` hash, the expression
+  nixpkgs itself uses. Move it by changing the version and the hash together,
+  then regenerate the lock.
 - **kotlinc is pinned and owned** (2.1.20, matching both Gradle builds, the
   KSP pair and the README). It was `pkgs.kotlin`, and moving nixpkgs for
   Swift moved the Kotlin compiler with it. That matters because four

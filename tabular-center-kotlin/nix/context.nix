@@ -1,6 +1,8 @@
 # The Kotlin toolchain and the check builder, per system, threaded through
 # this directory as `ctx`: the pinned JDK, kotlinc (owned, pinned to the
-# version the Gradle builds use), ktlint, Gradle confined to that JDK, and the
+# version the Gradle builds use), ktlint, Gradle 8.14.4 from
+# gradle-packages.mkGradle rather than pkgs.gradle (nixpkgs moves it, and the
+# lock records the version that resolved it), confined to that JDK, and the
 # offline Maven repository when its lock exists. A check sees this directory,
 # spec/, .editorconfig and VERSION. ARCHITECTURE.md 16, "Nix: Kotlin".
 { self, system, nixpkgs }:
@@ -39,6 +41,12 @@ let
 
   jdkHome = jdk.home or "${jdk}";
 
+  gradle = (pkgs.gradle-packages.mkGradle {
+    version = "8.14.4";
+    hash = "sha256-8XcSmKcPbbWina9iN4xOGKF/wzybprFDYuDN9AYQOA0=";
+    defaultJava = jdk;
+  }).wrapped;
+
   kotlinVersion = "2.4.21";
   kotlinc = pkgs.stdenvNoCC.mkDerivation {
     pname = "kotlinc";
@@ -62,7 +70,7 @@ let
     '';
   };
 
-  kotlinInputs = [ jdk pkgs.gradle kotlinc pkgs.ktlint ];
+  kotlinInputs = [ jdk gradle kotlinc pkgs.ktlint ];
   commonInputs = [ pkgs.git pkgs.jq pkgs.just pkgs.graphviz pkgs.nixpkgs-fmt ];
 
   mkCheck = name: inputs: script:
