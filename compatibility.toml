@@ -6,8 +6,9 @@
 #   tools/compat check          well formed and in version order
 #
 # A record is history and is never edited to follow dependencies.toml. The
-# keys are dependencies.toml's names, plus `gradle` (from gradle-lock.json)
-# and `nixpkgs` (the revision flake.lock pinned). ARCHITECTURE.md 16.
+# keys are dependencies.toml's names, plus `gradle` (from gradle-lock.json),
+# `swift` (the compiler version in swift-lock.json, not swift-tools) and
+# `nixpkgs` (the revision flake.lock pinned). ARCHITECTURE.md 16.
 
 [[release]]
 version = "0.1.1"

@@ -12,12 +12,16 @@
 # A record is history: it is never compared with dependencies.toml, which
 # moves on between releases. Backfilled records hold what each tag's
 # manifests say; a version a tag's layout did not have is simply absent.
+# `swift-tools` is the manifest's swift-tools-version (5.9, which is why
+# swift-syntax's major is 509). `swift` is the compiler the checks ran,
+# the X.Y.Z inside swift-lock.json's "Swift version X.Y.Z ..." line.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FILE=compatibility.toml
-KEYS="kotlin ksp jvm rust swift-tools compose iced rust-gui swift-tools-examples swift-syntax gradle nixpkgs"
+KEYS="kotlin ksp jvm rust swift-tools swift compose iced rust-gui swift-tools-examples swift-syntax gradle nixpkgs"
 GRADLE_LOCK=tabular-center-kotlin/nix/gradle-lock.json
+SWIFT_LOCK=tabular-center-swift/nix/swift-lock.json
 
 records() {
     awk '
@@ -38,6 +42,10 @@ gradle_of() {
     sed -nE 's/^[[:space:]]*"gradle"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -1
 }
 
+swift_of() {
+    sed -nE 's/^[[:space:]]*"swift"[[:space:]]*:[[:space:]]*"Swift version ([0-9.]+).*/\1/p' | head -1
+}
+
 nixpkgs_of() {
     awk '
         /^    "nixpkgs": \{/ { inside = 1; next }
@@ -52,14 +60,17 @@ now_values() {
         dep != "" && /^version[[:space:]]*=/ { v = $0; sub(/^[^=]*=[[:space:]]*"/, "", v); sub(/".*$/, "", v); print dep " " v }
     ' dependencies.toml
     echo "gradle $(gradle_of <"$GRADLE_LOCK")"
+    echo "swift $(swift_of <"$SWIFT_LOCK")"
     echo "nixpkgs $(nixpkgs_of <flake.lock)"
 }
 
 values_at() {
-    local rev="$1" g n
+    local rev="$1" g s n
     ./tools/deps at "$rev"
     g="$(git show "$rev:$GRADLE_LOCK" 2>/dev/null | gradle_of || true)"
     [ -z "$g" ] || echo "gradle $g"
+    s="$(git show "$rev:$SWIFT_LOCK" 2>/dev/null | swift_of || true)"
+    [ -z "$s" ] || echo "swift $s"
     n="$(git show "$rev:flake.lock" 2>/dev/null | nixpkgs_of || true)"
     [ -z "$n" ] || echo "nixpkgs $n"
 }

@@ -1479,8 +1479,12 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
 ### Compatibility: `compatibility.toml`
 
 - **One record per release**, the versions it was built and verified with:
-  `dependencies.toml`'s, plus Gradle (from `gradle-lock.json`) and the
-  nixpkgs revision `flake.lock` pinned. `nix run .#release` adds the record
+  `dependencies.toml`'s, plus Gradle (from `gradle-lock.json`), the Swift
+  compiler (the `X.Y.Z` in `swift-lock.json`'s `Swift version X.Y.Z ...`
+  line) and the nixpkgs revision `flake.lock` pinned. `swift-tools` is not
+  that compiler: it is the manifest's `swift-tools-version`, and
+  swift-syntax's major follows it (5.9 is 509). A Swift 6 compiler still
+  builds a package that declares tools 5.9. `nix run .#release` adds the record
   before `nix flake check`, so the record is checked with the release and a
   failed release's restore removes it with everything else.
   `tools/compat backfill` records the tags from before the file existed, by

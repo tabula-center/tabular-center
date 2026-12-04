@@ -848,7 +848,13 @@ error instead.
 MD
         printf '## Swift\n\n'
         compat_table "What your project needs" "swift-tools" "Swift tools"
-        compat_table "Verified with" "swift-tools-examples swift-syntax nixpkgs" "examples' tools | swift-syntax (macro package) | nixpkgs"
+        compat_table "Verified with" "swift swift-tools-examples swift-syntax nixpkgs" "Swift compiler | examples' tools | swift-syntax (macro package) | nixpkgs"
+        prose <<'MD'
+Swift tools is the `// swift-tools-version:` a consumer's SwiftPM must
+accept. swift-syntax's major follows that, so 509 is the 5.9 tools line, not
+the compiler. The compiler is what this release's checks ran.
+
+MD
     fi
 } > "$out/compatibility.md"
 
