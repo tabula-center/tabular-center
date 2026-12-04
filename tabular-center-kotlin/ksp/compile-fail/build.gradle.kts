@@ -7,8 +7,8 @@
 // silently checks fewer things than it claims is the failure this repository
 // has now found in five different places.
 plugins {
-    kotlin("jvm") version "2.4.21"
-    id("com.google.devtools.ksp") version "2.3.14"
+    kotlin("jvm") version "2.5.0"
+    id("com.google.devtools.ksp") version "2.3.15"
 }
 
 val tabulaRepo: String? = System.getenv("TABULAR_CENTER_MAVEN_REPO")?.takeIf { it.isNotBlank() }
