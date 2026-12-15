@@ -47,13 +47,13 @@ let
     defaultJava = jdk;
   }).wrapped;
 
-  kotlinVersion = "2.4.21";
+  kotlinVersion = "2.5.0";
   kotlinc = pkgs.stdenvNoCC.mkDerivation {
     pname = "kotlinc";
     version = kotlinVersion;
     src = pkgs.fetchurl {
       url = "https://github.com/JetBrains/kotlin/releases/download/v${kotlinVersion}/kotlin-compiler-${kotlinVersion}.zip";
-      hash = "sha256-fMFA522vQWoEJKVVf5mv18qJ69Rj6hEBJh4+AcM+dc0=";
+      hash = "sha256-7tPgyZTXWI0n906AxWI6lxGABteO0sW7dWr5eQOBWic=";
     };
     nativeBuildInputs = [ pkgs.unzip pkgs.makeWrapper ];
     dontConfigure = true;
