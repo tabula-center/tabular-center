@@ -1021,6 +1021,8 @@ tabular-center/
     ├── compat                   # compatibility.toml: a record per release; add, backfill, check
     ├── deps                     # dependencies.toml: sync it into every manifest, check none drifted
     ├── upstream                 # newer upstream versions; --update applies them (network)
+    ├── upstream-repair.sh       # Grok coder, Grok reviewer, push, watch ci.yml (network)
+    ├── tests/upstream-repair.sh # that graph, against a stand-in grok and gh
     ├── no-comments              # the Cleanness rule (§15), over the file types migrated
     └── docs                     # writes doc/, the Pages site: build output, deployed
                                   #   by .github/workflows/pages.yml; `tools/verify
@@ -1430,15 +1432,26 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
 - **`upstream.yml` runs daily** (an off-the-hour minute; top-of-hour cron is
   delayed or dropped under load) and on demand: a matrix over the groups,
   each running `nix run .#upstream -- --group G --update` and, when the tree
-  changed, committing to `upstream/G` and opening or updating that one pull
-  request; a `report` job keeps one issue, "Upstream: versions needing a
-  decision", for what needs a person. It pushes with `UPSTREAM_TOKEN`, a
-  fine-grained personal access token in the `upstream` environment, because a
-  pull request opened with the workflow's `GITHUB_TOKEN` triggers no
-  workflows and would carry no checks. A branch is pushed only when its tree
-  changed, so an update nobody has merged yet does not rerun CI every
-  morning. Nothing is merged by the job; a red check on an update PR is the
-  job working (a kotlinc release can reword a guarantee fixture's message).
+  changed, `nix run .#upstream-repair`. That is the repair graph. A Grok coder
+  fixes what the update broke, a Grok reviewer accepts or rejects the tree
+  against `spec/`, the job pushes `upstream/G` and opens or updates that one
+  pull request, then watches `ci.yml` until every job has finished. A check
+  that is not green starts the coder again and the rest of the graph with it,
+  up to three attempts; a review that does not approve starts the coder again
+  before the push, twice in an attempt. Actions cannot send a job back to an
+  earlier job, so the graph is the loop in `tools/upstream-repair.sh`, inside the
+  one matrix job (six hours, then the job is stopped). A `report` job keeps
+  one issue, "Upstream: versions needing a decision", for what needs a person.
+  It pushes with `UPSTREAM_TOKEN`, a fine-grained personal access token in the
+  `upstream` environment, because a pull request opened with the workflow's
+  `GITHUB_TOKEN` triggers no workflows and would carry no checks. The agents
+  use `XAI_API_KEY` from the same environment, and the `grok` binary is pinned
+  by version and sha256 in `tools/upstream-repair.sh`. A branch is pushed only
+  when its tree changed, so an update nobody has merged yet does not rerun CI
+  every morning, and a branch whose checks are already green is left there.
+  Nothing is merged by the job. A check that is still red when the attempts
+  are spent leaves the pull request open; the next commit on that branch by
+  anyone but `upstream@tabula.center` makes the morning run leave it alone.
 - **`pages.yml` deploys the site** that `tools/docs` generates, rendered by
   GitHub's Jekyll action (`jekyll-theme-primer`, per `doc/_config.yml`).
   `doc/` is build output and the site, so `doc/index.md` is the front page.
@@ -1553,8 +1566,10 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   commands that reach the network are these, and only these: `gradle-lock`
   and `swift-lock`, each writing a committed lock that a derivation consumes
   as ordinary `fetchurl`s; `upstream`, which asks upstreams for newer versions
-  and, with `--update`, runs `tools/deps sync` and those two; and `release`
-  and `publish`, which reach the registries. None is a derivation, since a
+  and, with `--update`, runs `tools/deps sync` and those two; `upstream-repair`,
+  which runs the Grok coder and reviewer, pushes the update branch and reads
+  the pull request's checks; and `release` and `publish`, which reach the
+  registries. None is a derivation, since a
   check that reaches the network is not a check. Every app starts by changing to the repository root: they all
   assumed it, and `nix run .#docs` from a subdirectory failed on
   `./tools/docs: No such file` -- the bug was in all four apps at the time.
@@ -2073,6 +2088,10 @@ way it is when that is not obvious:
   every matrix is exactly what `tabular-center-fmt --check` would leave, and
   a file the formatter cannot read fails too; the fix is `nix run .#tb-fmt`.
 - `licenses`, `no-comments`: §15 and Phase 0 of PLAN.
+- `upstream-repair`: `tools/tests/upstream-repair.sh` drives
+  `tools/upstream-repair.sh` against a local bare repository and a stand-in
+  grok and gh. The coder, the reviewer, the push and the watch are the same
+  loop the morning job runs. The check never calls Grok or GitHub.
 
 **Rust.**
 - `fmt` and `clippy` cover both cargo workspaces (the examples sit outside

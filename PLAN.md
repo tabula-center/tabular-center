@@ -608,6 +608,27 @@ in Kotlin and Swift; what a user must match is compilers, KSP and the JVM.
       minor is a breaking change pre-1.0. The PR stays red until a person
       moves the fixture or the example -- which is the point of running the
       checks on it
+- [x] **The repair graph** (requested with the red updates above): after
+      `--update` changes the tree, `tools/upstream-repair.sh` runs two Grok
+      agents (`grok-4.7`, the pinned `grok` binary, `XAI_API_KEY` in the
+      `upstream` environment). The coder fixes what the update broke and
+      cannot retune the bump: `dependencies.toml`, the normative `spec/`
+      prose, and the tools that define the update and the checks are restored
+      if it edits them. The reviewer reads the diff against `spec/` and
+      answers approve or changes. The job then pushes `upstream/<group>`,
+      opens or updates the pull request, and watches `ci.yml` (`check` and
+      `check-darwin`, read from that file). A check that is not green starts
+      the coder again and the rest of the graph, up to three attempts; a
+      review that does not approve starts the coder again before the push,
+      twice in an attempt. Green and approved ends the job. An unfinished
+      watch (no runs yet, or still running at the deadline) does not start
+      another attempt. Nothing is merged. A person's commit still makes the
+      morning run leave the branch alone, and a branch that already holds
+      this update with green checks is not pushed again. Actions has no way
+      to point a job back at an earlier one, so the graph is the loop in the
+      one matrix job. The `upstream-repair` check
+      (`tools/tests/upstream-repair.sh`) runs that loop against a stand-in
+      grok and gh
 - [x] `compatibility.toml`, backfilled for every release so far from the
       tags (each tag's manifests are the record), and appended by `release`.
       **Done** (expected to work, not yet observed): `tools/compat add`

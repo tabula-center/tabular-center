@@ -1,6 +1,7 @@
 # The root's runnable entry points: `nix run .#verify` (every tools/verify
 # step), `.#docs [serve|build]`, `.#conformance`, and `.#release` and
-# `.#publish` from publish.nix, and `.#upstream`, the daily dependency check. Apps run on the host and may touch the
+# `.#publish` from publish.nix, `.#upstream`, the daily dependency check, and
+# `.#upstream-repair`, the coder, reviewer and ci.yml watch. Apps run on the host and may touch the
 # network, the git index and the working tree; checks may not. Each starts at
 # the repository root. table-diff, bench, gradle-lock and swift-lock belong to one
 # language and come from that language's flake.
@@ -103,6 +104,25 @@ let
       ./tools/upstream "$@"
     '';
   };
+
+  upstream-repair = pkgs.writeShellApplication {
+    name = "tabular-center-upstream-repair";
+    runtimeInputs = commonInputs ++ [
+      pkgs.git
+      pkgs.curl
+      pkgs.jq
+      pkgs.gh
+      pkgs.zstd
+      pkgs.coreutils
+      pkgs.gnused
+      pkgs.gawk
+      pkgs.gnugrep
+    ];
+    text = ''
+      ${cdRoot}
+      ./tools/upstream-repair.sh "$@"
+    '';
+  };
 in
 {
   conformance = app conformance "tabular-center-conformance"
@@ -122,6 +142,9 @@ in
 
   upstream = app upstream "tabular-center-upstream"
     "Compare upstream versions with dependencies.toml; --update applies them";
+
+  upstream-repair = app upstream-repair "tabular-center-upstream-repair"
+    "Coder, reviewer, push and watch ci.yml until an upstream update is green";
 
   default = app verify "tabular-center-verify" "Run the checks";
 }

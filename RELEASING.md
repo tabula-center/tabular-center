@@ -189,7 +189,7 @@ enabled) and `swift-mirror` (Swift).
 
 `.github/workflows/upstream.yml` checks upstream versions every day and opens
 one pull request per group (PLAN.md, "Upstream dependencies"). It needs one
-token, made once:
+token and one API key, made once:
 
 1. **Token.** GitHub -> Settings -> Developer settings -> Fine-grained
    personal access tokens -> Generate new token.
@@ -207,25 +207,38 @@ token, made once:
      authentication error, by name, when it lapses.
 2. **Environment.** This repository -> Settings -> Environments -> New
    environment `upstream`; *Deployment branches*: selected, `main` only.
-   Add the token as the environment **secret** `UPSTREAM_TOKEN`.
+   Add the token as the environment **secret** `UPSTREAM_TOKEN`. Add an xAI
+   API key as the environment **secret** `XAI_API_KEY` (console.x.ai). The
+   repair graph's coder and reviewer are Grok, and the job stops before any
+   update if either secret is missing.
 3. **Try it.** Actions -> upstream -> Run workflow. Each group either says
-   "nothing newer" or opens a pull request whose checks are ci.yml's.
+   "nothing newer" or opens a pull request whose checks are ci.yml's. A group
+   with an update runs the repair graph before that pull request is current,
+   and the job waits for ci.yml, so a run can take hours.
 
 Renewing: generate a new token with the same settings and replace the secret;
-nothing else changes.
+nothing else changes. Replacing `XAI_API_KEY` is the same: the secret only.
 
-**A red update** is the job working: the new version broke something here.
-Fix it on the update's own branch (`upstream/<group>`) and push; from your
-first commit the job leaves that branch alone -- it never overwrites a branch
-with a commit from anyone but itself -- so merge the pull request once it is
-green. Closing it instead drops the update until the next upstream release.
+**A red update** is the new version breaking something here. The repair graph
+(`tools/upstream-repair.sh`) tries first: a Grok coder, a Grok reviewer against
+`spec/`, a push, then a watch of ci.yml. A check that is not green starts
+that graph again, up to three times. If it stops short of green, fix it on
+the update's own branch (`upstream/<group>`) and push; from your first commit
+the job leaves that branch alone -- it never overwrites a branch with a
+commit from anyone but itself -- so merge the pull request once it is green.
+Closing it instead drops the update until the next upstream release. The
+`grok` binary the agents run is pinned by version and sha256 in
+`tools/upstream-repair.sh`.
 
 Each job first checks the token and stops with one of three errors. *Empty*:
 the secret is missing from the `upstream` environment. *Not accepted at
 all* ("Bad credentials"): mistyped, expired or revoked. *Cannot write*: the
 organization has not approved it yet -- a pending fine-grained token can still
 read this public repository, so a fetch succeeds while every write and API
-call fails -- or its repository access or permissions are wrong.
+call fails -- or its repository access or permissions are wrong. The update
+job also stops when `XAI_API_KEY` is empty. The repository is public, so the
+token can read ci.yml's check runs without an Actions permission; a private
+repository would need that permission too.
 
 ### Turning a registry on
 

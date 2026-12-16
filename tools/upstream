@@ -18,7 +18,8 @@
 # table, for a pull request's body or the upstream issue.
 #
 # Needs network, git and nix: one of the repository's network commands
-# (ARCHITECTURE.md 16). Run by .github/workflows/upstream.yml.
+# (ARCHITECTURE.md 16). Run by .github/workflows/upstream.yml. When --update
+# changes the tree, that workflow then runs tools/upstream-repair.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -305,9 +306,11 @@ if [ -n "$report" ]; then
             echo "purpose. Decide, change dependencies.toml and run tools/deps sync, or leave it;"
             echo "this issue is rewritten every morning."
         else
-            echo "The checks on this pull request are the ordinary ones. A red check is the point:"
-            echo "a kotlinc upgrade can reword a guarantee fixture's message, and a pre-1.0 minor"
-            echo "can break an example. Move the fixture or the example, then merge."
+            echo "The checks on this pull request are the ordinary ones. tools/upstream-repair.sh"
+            echo "runs a Grok coder and a Grok reviewer against spec/, pushes, and watches the"
+            echo "checks. A red check goes back to the coder. If that stops short of green, the"
+            echo "branch is yours: commit on it and the next run leaves it alone. Nothing here"
+            echo "is merged."
         fi
     } >"$report"
 fi

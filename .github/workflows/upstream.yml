@@ -4,13 +4,18 @@
 # dependency with a newer upstream, a Kotlin waiting for its KSP) goes into one
 # issue instead, updated in place.
 #
+# When a group changes the tree, tools/upstream-repair.sh runs the repair graph
+# on it: a Grok coder, a Grok reviewer against spec/, a push, then a watch of
+# ci.yml. A check that is not green starts the coder again and the rest of
+# that graph, up to three times. Nothing is merged.
+#
 # The pull requests are opened with UPSTREAM_TOKEN, a fine-grained personal
 # access token, because a pull request opened with the workflow's own
 # GITHUB_TOKEN triggers no workflows: ci.yml would never run on it. With the
 # token, the checks on an update are exactly the checks on any change.
-# Nothing is ever merged here. A branch is pushed only when its tree changed,
-# so an unchanged update does not rerun CI every morning, and never once a
-# person has committed to it (a fix for what the update broke): any author but
+# The agents use XAI_API_KEY from the same environment. A branch is pushed
+# only when its tree changed, so an unchanged update does not rerun CI every
+# morning, and never once a person has committed to it: any author but
 # upstream@tabula.center on the branch means it is theirs until merged.
 #
 # Setup: RELEASING.md, "The upstream job". Design: PLAN.md, "Upstream
@@ -28,6 +33,7 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     environment: upstream
     strategy:
       fail-fast: false
@@ -42,12 +48,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check UPSTREAM_TOKEN before doing any work
+      - name: Check UPSTREAM_TOKEN and XAI_API_KEY before doing any work
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::UPSTREAM_TOKEN is empty: add it as a secret of the upstream environment (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          if [ -z "$XAI_API_KEY" ]; then
+            echo "::error::XAI_API_KEY is empty: add it as a secret of the upstream environment (RELEASING.md, The upstream job)"
             exit 1
           fi
           if ! login="$(gh api user --jq .login 2>&1)"; then
@@ -60,6 +71,7 @@ jobs:
             exit 1
           fi
           echo "UPSTREAM_TOKEN: $login, with write access to $GITHUB_REPOSITORY"
+          echo "XAI_API_KEY: set"
 
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
@@ -69,43 +81,17 @@ jobs:
           GROUP: ${{ matrix.group }}
         run: nix run .#upstream -- --group "$GROUP" --update --report "$RUNNER_TEMP/body.md"
 
-      - name: Open or update the pull request
+      - name: Repair, push and watch the pull request
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
           GROUP: ${{ matrix.group }}
         run: |
           if [ -z "$(git status --porcelain)" ]; then
             echo "nothing newer for $GROUP"
             exit 0
           fi
-          branch="upstream/$GROUP"
-          git config user.name "tabular-center upstream"
-          git config user.email "upstream@tabula.center"
-          git switch -C "$branch"
-          git add -A
-          git commit -q -m "upstream: update $GROUP" -m "$(cat "$RUNNER_TEMP/body.md")"
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git fetch -q "$remote" "refs/heads/$branch" 2>/dev/null; then
-            people="$(git log --format=%ae origin/main..FETCH_HEAD | grep -vx 'upstream@tabula.center' || true)"
-            if [ -n "$people" ]; then
-              echo "::notice::$branch has commits from $(sort -u <<<"$people" | tr '\n' ' ')- a person is finishing it, so it is left alone; merge or close its pull request"
-              exit 0
-            fi
-            if git diff --quiet FETCH_HEAD HEAD; then
-              echo "$branch already holds this update; not pushing"
-            else
-              git push -q --force "$remote" "HEAD:refs/heads/$branch"
-            fi
-          else
-            git push -q --force "$remote" "HEAD:refs/heads/$branch"
-          fi
-          state="$(gh pr view "$branch" --json state --jq .state 2>/dev/null || true)"
-          if [ "$state" = OPEN ]; then
-            gh pr edit "$branch" --body-file "$RUNNER_TEMP/body.md"
-          else
-            gh pr create --base main --head "$branch" \
-              --title "upstream: update $GROUP" --body-file "$RUNNER_TEMP/body.md"
-          fi
+          nix run .#upstream-repair -- --group "$GROUP" --report "$RUNNER_TEMP/body.md"
 
   report:
     runs-on: ubuntu-latest

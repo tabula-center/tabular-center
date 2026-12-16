@@ -17,6 +17,7 @@ in
   no-comments = verify "no-comments";
   deps-consistent = verify "deps-consistent";
   compatibility = verify "compatibility";
+  upstream-repair = verify "upstream-repair";
 
   matrix-covered = verify "matrix-covered";
 
