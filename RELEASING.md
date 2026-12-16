@@ -236,9 +236,12 @@ all* ("Bad credentials"): mistyped, expired or revoked. *Cannot write*: the
 organization has not approved it yet -- a pending fine-grained token can still
 read this public repository, so a fetch succeeds while every write and API
 call fails -- or its repository access or permissions are wrong. The update
-job also stops when `XAI_API_KEY` is empty. The repository is public, so the
-token can read ci.yml's check runs without an Actions permission; a private
-repository would need that permission too.
+job also stops when `XAI_API_KEY` is empty. *Cannot update workflows*: the
+token can write the repository and still cannot change `.github/workflows/`.
+The actions group stops before the agents when its diff touches those files.
+Set **Workflows** to read and write and approve the token again. The
+repository is public, so the token can read ci.yml's check runs without an
+Actions permission; a private repository would need that permission too.
 
 ### Turning a registry on
 

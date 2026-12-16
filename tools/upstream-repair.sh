@@ -10,6 +10,11 @@
 # not approve starts the coder again before the push, up to
 # UPSTREAM_REVIEW_ROUNDS times in the attempt (default 2).
 # UPSTREAM_REPAIR_ATTEMPTS bounds the attempts (default 3). Nothing is merged.
+# A coder that stops at its turn limit is resumed once. The edits it already
+# made stay in the tree, and that stop does not end the job. When the update
+# changes .github/workflows/, the job checks that UPSTREAM_TOKEN has the
+# Workflows permission before the agents run. GitHub refuses that push
+# without it.
 #
 # A branch with any commit since main by an author other than
 # upstream@tabula.center is left alone. The next morning rebuilds the
@@ -315,9 +320,13 @@ write_coder_prompt() {
         echo
         cat <<'EOF'
 CI on the pull request runs the whole of ci.yml, on Linux and on macOS. This
-job watches that after you stop. Prefer the one failing step over the whole
-suite. For the actions group, the pull request's ci.yml is what runs the new
-pins; no-comments is only the local check.
+job watches that after you stop. The turn budget is short: run the group's
+check once, as one command, and fix the first failure it reports. Do not
+open flake.lock, Cargo.lock, gradle-lock.json, Package.resolved, or
+swift-lock.json. They are omitted from the diff because a lockfile is not a
+source change, and the report names every version that moved. Prefer the one
+failing step over the whole suite. For the actions group, the pull request's
+ci.yml is what runs the new pins; no-comments is only the local check.
 
 Rules:
 - spec/ prose is normative. Do not edit it. spec/conformance fixtures and
@@ -382,31 +391,66 @@ EOF
     } >"$dest"
 }
 
+turn_limit() {
+    local err="$1" i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if [ -f "$err" ] && grep -q 'max turns reached' "$err"; then
+            return 0
+        fi
+        sleep 0.05
+    done
+    return 1
+}
+
+show_agent_text() {
+    local role="$1" stdout="$2"
+    if [ -s "$stdout" ] && jq -e . >/dev/null <"$stdout" 2>/dev/null; then
+        jq -r '.text // empty' "$stdout" >"$scratch/${role}.text" || true
+    else
+        echo '{}' >"$stdout"
+        : >"$scratch/${role}.text"
+    fi
+    head -c 2000 "$scratch/${role}.text" || true
+    echo
+}
+
+invoke_grok() {
+    local prompt="$1" stdout="$2" stderr="$3"
+    shift 3
+    grok_code=0
+    : >"$stderr"
+    env -u GH_TOKEN -u GITHUB_TOKEN \
+        GROK_HOME="$scratch/grok-home" \
+        GROK_DISABLE_AUTOUPDATER=1 \
+        XAI_API_KEY="$XAI_API_KEY" \
+        "$grok_bin" \
+        --prompt-file "$prompt" \
+        --verbatim \
+        --model "$GROK_MODEL" \
+        --effort "$GROK_EFFORT" \
+        --always-approve \
+        --no-auto-update \
+        --no-subagents \
+        --disable-web-search \
+        --max-turns "$turns" \
+        --output-format json \
+        --cwd "$root" \
+        "$@" \
+        >"$stdout" 2> >(tee "$stderr" >&2) && grok_code=0 || grok_code=$?
+}
+
 run_agent() {
-    local role="$1" prompt="$2" stdout="$3" turns code
+    local role="$1" prompt="$2" stdout="$3" turns
     local stderr="$scratch/${role}.err"
+    local -a extra=()
     case "$role" in
         coder) turns=40 ;;
         reviewer) turns=25 ;;
     esac
-    local -a cmd=(
-        "$grok_bin"
-        --prompt-file "$prompt"
-        --verbatim
-        --model "$GROK_MODEL"
-        --effort "$GROK_EFFORT"
-        --always-approve
-        --no-auto-update
-        --no-subagents
-        --disable-web-search
-        --max-turns "$turns"
-        --output-format json
-        --cwd "$root"
-    )
     if [ "$role" = reviewer ]; then
-        cmd+=(--tools read_file,grep,list_dir --json-schema "$(cat "$scratch/reviewer.schema")")
+        extra+=(--tools read_file,grep,list_dir --json-schema "$(cat "$scratch/reviewer.schema")")
     else
-        cmd+=(
+        extra+=(
             --disallowed-tools Agent
             --deny 'Bash(git push*)'
             --deny 'Bash(git commit*)'
@@ -418,22 +462,40 @@ run_agent() {
         )
     fi
     echo "== grok ${role} =="
-    env -u GH_TOKEN -u GITHUB_TOKEN \
-        GROK_HOME="$scratch/grok-home" \
-        GROK_DISABLE_AUTOUPDATER=1 \
-        XAI_API_KEY="$XAI_API_KEY" \
-        "${cmd[@]}" >"$stdout" 2> >(tee "$stderr" >&2) && code=0 || code=$?
-    if [ "$code" -ne 0 ]; then
-        echo "::error::grok (${role}) exited ${code}" >&2
+    invoke_grok "$prompt" "$stdout" "$stderr" "${extra[@]}"
+    if [ "$grok_code" -ne 0 ] && turn_limit "$stderr" && [ "$role" = coder ]; then
+        echo "grok (coder) stopped at the turn limit; resuming once"
+        show_agent_text coder "$stdout"
+        cat >"$scratch/coder-continue.md" <<'EOF'
+You stopped at the turn limit. Finish the fix from the tree as it is.
+Do not re-read the repository. Do not open lockfiles. If you cannot name
+a failing check, stop now and leave the tree unchanged from here.
+EOF
+        echo "== grok coder (resume) =="
+        invoke_grok "$scratch/coder-continue.md" "$stdout" "$stderr" --continue "${extra[@]}"
+        if [ "$grok_code" -ne 0 ]; then
+            coder_limited=1
+            if turn_limit "$stderr"; then
+                echo "grok (coder) stopped at the turn limit again; keeping the tree"
+            else
+                echo "grok (coder) resume exited ${grok_code}; keeping the tree" >&2
+            fi
+            show_agent_text coder "$stdout"
+            return 0
+        fi
+    elif [ "$grok_code" -ne 0 ] && turn_limit "$stderr"; then
+        echo "grok (${role}) stopped at the turn limit; keeping the tree"
+        show_agent_text "$role" "$stdout"
+        return 0
+    elif [ "$grok_code" -ne 0 ]; then
+        echo "::error::grok (${role}) exited ${grok_code}" >&2
         return 1
     fi
     if ! jq -e . >/dev/null <"$stdout"; then
         echo "::error::grok (${role}) did not return JSON" >&2
         return 1
     fi
-    jq -r '.text // empty' "$stdout" >"$scratch/${role}.text" || true
-    head -c 2000 "$scratch/${role}.text" || true
-    echo
+    show_agent_text "$role" "$stdout"
 }
 
 fold_coder_commits() {
@@ -604,6 +666,22 @@ update_pr() {
     fi
 }
 
+workflow_grant_error() {
+    echo "::error::UPSTREAM_TOKEN cannot update .github/workflows. Set the token's repository permission Workflows to read and write, then approve that change for the organization (RELEASING.md, The upstream job)." >&2
+    exit 1
+}
+
+git_push() {
+    if git push -q "$@" >"$scratch/push.out" 2>"$scratch/push.err"; then
+        return 0
+    fi
+    cat "$scratch/push.err" >&2
+    if grep -q -E 'without `workflow` scope|without `workflows` permission' "$scratch/push.err"; then
+        workflow_grant_error
+    fi
+    exit 1
+}
+
 push_branch() {
     local people
     if git fetch -q "$remote_url" "+refs/heads/${branch}:refs/remotes/origin/${branch}" 2>/dev/null; then
@@ -613,15 +691,44 @@ push_branch() {
             exit 1
         fi
         if git merge-base --is-ancestor "origin/${branch}" HEAD; then
-            git push -q "$remote_url" "HEAD:refs/heads/${branch}"
+            git_push "$remote_url" "HEAD:refs/heads/${branch}"
         else
-            git push -q --force "$remote_url" "HEAD:refs/heads/${branch}"
+            git_push --force "$remote_url" "HEAD:refs/heads/${branch}"
         fi
     else
-        git push -q "$remote_url" "HEAD:refs/heads/${branch}"
+        git_push "$remote_url" "HEAD:refs/heads/${branch}"
     fi
     git fetch -q "$remote_url" "+refs/heads/${branch}:refs/remotes/origin/${branch}"
     echo "pushed ${branch} $(git rev-parse --short HEAD)"
+}
+
+assert_workflow_grant() {
+    local base code=0
+    if git rev-parse --verify --quiet "origin/${branch}" >/dev/null; then
+        base="origin/${branch}"
+    else
+        base="$main_ref"
+    fi
+    if ! git diff --name-only "$base" HEAD -- .github/workflows | grep -q .; then
+        return 0
+    fi
+    gh api --method PUT "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/ci.yml" \
+        -f message="workflow grant probe" \
+        -f content="Cg==" \
+        -f sha="0000000000000000000000000000000000000000" \
+        >"$scratch/grant.out" 2>"$scratch/grant.err" || code=$?
+    cat "$scratch/grant.out" "$scratch/grant.err" >"$scratch/grant.all"
+    if [ "$code" -eq 0 ]; then
+        echo "::error::workflow grant probe wrote .github/workflows/ci.yml; refusing to continue" >&2
+        exit 1
+    fi
+    if grep -q -E 'but expected|does not match' "$scratch/grant.all"; then
+        return 0
+    fi
+    if grep -q -E 'workflow|Resource not accessible|HTTP 403' "$scratch/grant.all"; then
+        workflow_grant_error
+    fi
+    echo "workflow grant probe was inconclusive; the push will decide"
 }
 
 review_tree() {
@@ -653,6 +760,8 @@ if [ "$mode" = same ] || [ "$mode" = same-pins ]; then
     git switch -q -C "$branch" "origin/${branch}"
 fi
 
+assert_workflow_grant
+
 {
     echo "The mechanical update is on this branch."
     if [ -n "$ci_log" ]; then
@@ -662,7 +771,7 @@ fi
         printf '%s\n' "$ci_log"
     else
         echo
-        echo "No check has failed yet. Run the group's checks. If they pass and the diff needs no source change, leave the tree unchanged."
+        echo "No check has failed yet. Run the group's check once. If it passes and the diff needs no source change, leave the tree unchanged. Do not open lockfiles."
     fi
 } >"$scratch/feedback"
 
@@ -670,7 +779,9 @@ attempt=1
 last_pushed=""
 verdict=""
 summary=""
+coder_limited=0
 while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
+    coder_limited=0
     echo "== attempt ${attempt}: coder, reviewer, push, watch =="
     round=1
     verdict=""
@@ -718,6 +829,10 @@ while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
             echo "The reviewer rejected this tree. Fix that, and only that:"
             echo
             printf '%s\n' "$summary"
+            if [ "$coder_limited" -eq 1 ]; then
+                echo
+                echo "The coder stopped at its turn limit. Continue from this tree. Do not re-read the repository or open lockfiles."
+            fi
         } >"$scratch/feedback"
         round="$((round + 1))"
     done
@@ -770,6 +885,10 @@ while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
             echo "Checks:"
             echo
             printf '%s\n' "$ci_log"
+        fi
+        if [ "$coder_limited" -eq 1 ]; then
+            echo
+            echo "The coder stopped at its turn limit. Continue from this tree. Do not re-read the repository or open lockfiles."
         fi
     } >"$scratch/feedback"
     attempt="$((attempt + 1))"

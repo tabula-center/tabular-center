@@ -620,7 +620,9 @@ in Kotlin and Swift; what a user must match is compilers, KSP and the JVM.
       `check-darwin`, read from that file). A check that is not green starts
       the coder again and the rest of the graph, up to three attempts; a
       review that does not approve starts the coder again before the push,
-      twice in an attempt. Green and approved ends the job. An unfinished
+      twice in an attempt. A coder that stops at its turn limit is resumed
+      once and its edits stay; that stop does not end the job. Green and
+      approved ends the job. An unfinished
       watch (no runs yet, or still running at the deadline) does not start
       another attempt. Nothing is merged. A person's commit still makes the
       morning run leave the branch alone, and a branch that already holds

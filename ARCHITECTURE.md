@@ -1438,11 +1438,14 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   pull request, then watches `ci.yml` until every job has finished. A check
   that is not green starts the coder again and the rest of the graph with it,
   up to three attempts; a review that does not approve starts the coder again
-  before the push, twice in an attempt. Actions cannot send a job back to an
+  before the push, twice in an attempt. A coder that stops at its turn limit
+  is resumed once, and the edits it already made stay in the tree; that stop
+  does not end the job. Actions cannot send a job back to an
   earlier job, so the graph is the loop in `tools/upstream-repair.sh`, inside the
   one matrix job (six hours, then the job is stopped). A `report` job keeps
   one issue, "Upstream: versions needing a decision", for what needs a person.
-  It pushes with `UPSTREAM_TOKEN`, a fine-grained personal access token in the
+  When the diff changes `.github/workflows/`, the job checks the token's
+  Workflows permission before the agents run. It pushes with `UPSTREAM_TOKEN`, a fine-grained personal access token in the
   `upstream` environment, because a pull request opened with the workflow's
   `GITHUB_TOKEN` triggers no workflows and would carry no checks. The agents
   use `XAI_API_KEY` from the same environment, and the `grok` binary is pinned

@@ -5,7 +5,10 @@
 # paths are restored, a green branch left unpushed, a moved pin force-push,
 # a person's commit left alone, a review that sends the coder back, a red
 # check that later goes green, attempts running out, checks that never start,
-# and a token refused before commit.
+# and a token refused before commit. A coder that stops at its turn limit is
+# resumed once and the edit from both calls is kept. An update that changes
+# .github/workflows/ is refused before the agents when the token lacks the
+# Workflows permission.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,9 +26,11 @@ cat >"$MOCK/grok" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 prompt=""
+continued=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --prompt-file) prompt="$2"; shift 2 ;;
+        --continue) continued=1; shift ;;
         *) shift ;;
     esac
 done
@@ -41,6 +46,12 @@ if grep -q "You are the reviewer" "$prompt"; then
         '{text:$s, stopReason:"end_turn", structuredOutput:{verdict:$v, summary:$s}}'
 else
     echo coder >>"$MOCK/calls"
+    if [ "${MOCK_MAX_TURNS:-}" = 1 ] && [ "$continued" -eq 0 ]; then
+        echo partial >>src.txt
+        echo "Error: max turns reached" >&2
+        jq -n '{text:"stopped early", stopReason:"cancelled", sessionId:"test-session"}'
+        exit 1
+    fi
     if grep -q "add ok" "$prompt"; then
         echo ok >>src.txt
     elif [ "${MOCK_SECRET:-}" = 1 ]; then
@@ -62,7 +73,20 @@ cmd="$1"
 shift
 case "$cmd" in
     api)
-        url="$1"
+        url=""
+        for arg in "$@"; do
+            case "$arg" in
+                repos/*|http*) url="$arg" ;;
+            esac
+        done
+        if printf '%s' "$url" | grep -q 'contents/.github/workflows'; then
+            if [ "${MOCK_WORKFLOW_GRANT:-allow}" = deny ]; then
+                echo '{"message":"Resource not accessible by personal access token"}' >&2
+                exit 1
+            fi
+            echo '{"message":".github/workflows/ci.yml is at abcdef but expected 0000000000000000000000000000000000000000"}' >&2
+            exit 1
+        fi
         sha="$(printf '%s' "$url" | sed -n 's#.*commits/\([0-9a-f]*\)/check-runs.*#\1#p')"
         printf '%s\n' "$sha" >>"$MOCK/shas"
         mode="${MOCK_CI:-green}"
@@ -306,11 +330,49 @@ fi
 grep -q "is missing" "$ROOT/missing.err" || fail "missing message: $(cat "$ROOT/missing.err")"
 [ "$(grep -c coder "$MOCK/calls")" -eq 1 ] || fail "missing checks started another attempt: $(cat "$MOCK/calls")"
 
+echo "== coder turn limit is resumed =="
+work="$(new_repo turns)"
+rm -f "$MOCK/calls" "$MOCK/shas" "$MOCK/pr-state"
+: >"$MOCK/calls"
+export MOCK_CI=green MOCK_REVIEW=approve MOCK_TOUCH_DEPS= MOCK_SECRET= MOCK_MAX_TURNS=1
+printf 'version = "2"\n' >"$work/dependencies.toml"
+run_repair "$work" >"$ROOT/turns.out"
+grep -q "stopped at the turn limit" "$ROOT/turns.out" || fail "turn limit was fatal: $(cat "$ROOT/turns.out")"
+grep -q "repair: upstream/kotlin is green" "$ROOT/turns.out" || fail "turn limit did not finish: $(cat "$ROOT/turns.out")"
+git -C "$work" show HEAD:src.txt | grep -q '^partial$' || fail "edit from the stopped coder was dropped"
+git -C "$work" show HEAD:src.txt | grep -q '^fixed-' || fail "resume did not finish the edit"
+[ "$(grep -c coder "$MOCK/calls")" -eq 2 ] || fail "coder was not resumed: $(cat "$MOCK/calls")"
+
+echo "== workflow grant allows the repair =="
+work="$(new_repo workflows-ok)"
+rm -f "$MOCK/calls" "$MOCK/shas" "$MOCK/pr-state"
+: >"$MOCK/calls"
+export MOCK_CI=green MOCK_REVIEW=approve MOCK_TOUCH_DEPS= MOCK_SECRET= MOCK_MAX_TURNS= MOCK_WORKFLOW_GRANT=allow
+printf 'name: publish\n' >"$work/.github/workflows/publish.yml"
+run_repair "$work" >"$ROOT/wf-ok.out"
+grep -q "repair: upstream/kotlin is green" "$ROOT/wf-ok.out" || fail "workflow grant blocked a permitted push: $(cat "$ROOT/wf-ok.out")"
+[ "$(grep -c coder "$MOCK/calls")" -eq 1 ] || fail "permitted workflow update skipped the coder: $(cat "$MOCK/calls")"
+
+echo "== workflow files need the Workflows permission =="
+work="$(new_repo workflows)"
+rm -f "$MOCK/calls" "$MOCK/shas" "$MOCK/pr-state"
+: >"$MOCK/calls"
+export MOCK_CI=green MOCK_REVIEW=approve MOCK_TOUCH_DEPS= MOCK_SECRET= MOCK_MAX_TURNS= MOCK_WORKFLOW_GRANT=deny
+printf 'name: publish\n' >"$work/.github/workflows/publish.yml"
+if run_repair "$work" >"$ROOT/wf.out" 2>"$ROOT/wf.err"; then
+    fail "missing Workflows permission should fail"
+fi
+grep -q "cannot update .github/workflows" "$ROOT/wf.err" || fail "workflow message: $(cat "$ROOT/wf.err")"
+[ ! -s "$MOCK/calls" ] || fail "missing Workflows permission called grok: $(cat "$MOCK/calls")"
+if git -C "$work/../bare" rev-parse --verify --quiet refs/heads/upstream/kotlin >/dev/null; then
+    fail "missing Workflows permission pushed a branch"
+fi
+
 echo "== token in the diff is not pushed =="
 work="$(new_repo secret)"
 rm -f "$MOCK/calls" "$MOCK/shas" "$MOCK/pr-state"
 : >"$MOCK/calls"
-export MOCK_CI=green MOCK_SECRET=1 MOCK_TOUCH_DEPS= UPSTREAM_CI_GRACE=0
+export MOCK_CI=green MOCK_SECRET=1 MOCK_TOUCH_DEPS= MOCK_MAX_TURNS= MOCK_WORKFLOW_GRANT=allow UPSTREAM_CI_GRACE=0
 printf 'version = "2"\n' >"$work/dependencies.toml"
 if run_repair "$work" >"$ROOT/secret.out" 2>"$ROOT/secret.err"; then
     fail "secret should fail"
