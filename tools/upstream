@@ -8,20 +8,30 @@
 # Groups: kotlin (Kotlin, KSP and Compose together, since they couple), swift
 # (swift-syntax, within the major the Swift tools version allows),
 # rust-examples (iced), nix-inputs (all five flake locks), actions (every
-# workflow action pinned to a commit), and report (the `manual` dependencies,
-# which this never changes; the JVM's newest LTS is derived from OpenJDK's GA
-# tags and the two-year cadence since 17 -- 17, 21, 25, every fourth
-# release). --update edits dependencies.toml, runs
-# `tools/deps sync`, and regenerates what the change stales: gradle-lock.json
-# and the kotlinc hash, Package.resolved and swift-lock.json, the iced
-# Cargo.lock, the flake locks. --report writes the changes as a markdown
-# table, for a pull request's body or the upstream issue.
+# workflow action pinned to a commit; the report is the unified diff, and the
+# tree is not edited), and report (the `manual` dependencies, which this never
+# changes; the JVM's newest LTS is derived from OpenJDK's GA tags and the
+# two-year cadence since 17 -- 17, 21, 25, every fourth release). --update
+# edits dependencies.toml, runs `tools/deps sync`, and regenerates what the
+# change stales: gradle-lock.json and the kotlinc hash, Package.resolved and
+# swift-lock.json, the iced Cargo.lock, the flake locks. It does not edit
+# .github/workflows/. --report writes the changes as a markdown table, for a
+# pull request's body or an upstream issue. For actions, that body includes
+# the patch.
 #
 # Needs network, git and nix: one of the repository's network commands
 # (ARCHITECTURE.md 16). Run by .github/workflows/upstream.yml. When --update
-# changes the tree, that workflow then runs tools/upstream-repair.sh.
+# changes the tree, that workflow then runs tools/upstream-repair.sh. The
+# actions group never changes the tree; the workflow opens an issue instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+pin_scratch=""
+action_patch=""
+cleanup() {
+    [ -n "$pin_scratch" ] && rm -rf "$pin_scratch"
+}
+trap cleanup EXIT
 
 group=""
 update=0
@@ -223,7 +233,11 @@ group_nix_inputs() {
 }
 
 group_actions() {
-    local line action repo sha tag latest new_sha f ref
+    local line action repo sha tag latest new_sha f ref base
+    pin_scratch="$(mktemp -d)"
+    mkdir -p "$pin_scratch/old/.github/workflows" "$pin_scratch/new/.github/workflows"
+    cp .github/workflows/*.yml "$pin_scratch/old/.github/workflows/"
+    cp .github/workflows/*.yml "$pin_scratch/new/.github/workflows/"
     while IFS= read -r line; do
         action="$(sed -E 's|^uses: ([^@]+)@.*|\1|' <<<"$line")"
         sha="$(sed -E 's|.*@([0-9a-f]{40}) .*|\1|' <<<"$line")"
@@ -231,19 +245,34 @@ group_actions() {
         repo="$(cut -d/ -f1-2 <<<"$action")"
         latest="$(github "repos/$repo/releases/latest" | jq -r .tag_name 2>/dev/null || true)"
         if [ -z "$latest" ] || [ "$latest" = null ] || [ "$latest" = "$tag" ]; then continue; fi
-        new_sha="$(github "repos/$repo/commits/$latest" | jq -r .sha)"
+        new_sha="$(github "repos/$repo/commits/$latest" | jq -r .sha 2>/dev/null || true)"
+        if [ -z "$new_sha" ] || [ "$new_sha" = null ]; then
+            notes+=("$action $latest did not resolve to a commit; not in the patch")
+            continue
+        fi
         echo "$action: $tag -> $latest"
         rows+=("| $action | $tag | $latest | no | review the release notes: workflows holding credentials run it |")
-        if [ "$update" -eq 1 ]; then
-            for f in .github/workflows/*.yml; do
-                sed -i.bak "s|${action}@${sha} # ${tag}|${action}@${new_sha} # ${latest}|g" "$f"
-                rm -f "$f.bak"
-            done
-        fi
+        for f in "$pin_scratch/new"/.github/workflows/*.yml; do
+            sed -i.bak "s|${action}@${sha} # ${tag}|${action}@${new_sha} # ${latest}|g" "$f"
+            rm -f "$f.bak"
+        done
     done < <(grep -hoE 'uses: [^@ ]+@[0-9a-f]{40} # v[^ ]+' .github/workflows/*.yml | sort -u)
     while read -r _ ref; do
         notes+=("$ref is not pinned to a commit, so this job cannot update it; pin it once by hand")
     done < <(grep -hoE 'uses: [^@ ]+@[^ ]+' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}' | sort -u)
+    action_patch="$pin_scratch/patch"
+    : >"$action_patch"
+    for f in "$pin_scratch/new"/.github/workflows/*.yml; do
+        base="$(basename "$f")"
+        if cmp -s "$pin_scratch/old/.github/workflows/$base" "$f"; then
+            continue
+        fi
+        diff -u "$pin_scratch/old/.github/workflows/$base" "$f" >"$pin_scratch/one" || true
+        {
+            echo "diff --git a/.github/workflows/$base b/.github/workflows/$base"
+            awk -v p=".github/workflows/$base" 'NR == 1 { print "--- a/" p; next } NR == 2 { print "+++ b/" p; next } { print }' "$pin_scratch/one"
+        } >>"$action_patch"
+    done
 }
 
 newest_jdk_lts() {
@@ -301,7 +330,20 @@ if [ -n "$report" ]; then
             printf -- '- %s\n' "${notes[@]}"
         fi
         echo
-        if [ "$group" = report ]; then
+        if [ "$group" = actions ] && [ -n "$action_patch" ] && [ -s "$action_patch" ]; then
+            echo "Apply from the repository root. The block is a unified diff."
+            echo
+            echo '```bash'
+            echo "git apply <<'END_ACTION_PIN_PATCH'"
+            cat "$action_patch"
+            echo END_ACTION_PIN_PATCH
+            echo '```'
+            echo
+            echo "This job does not edit .github/workflows/. The next run rewrites this"
+            echo "issue, and closes it once every pin matches its newest release."
+        elif [ "$group" = actions ]; then
+            echo "Every pinned action matches its newest release. There is no patch."
+        elif [ "$group" = report ]; then
             echo "These are never changed by the job: each is a promise to users, raised on"
             echo "purpose. Decide, change dependencies.toml and run tools/deps sync, or leave it;"
             echo "this issue is rewritten every morning."

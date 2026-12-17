@@ -11,10 +11,9 @@
 # UPSTREAM_REVIEW_ROUNDS times in the attempt (default 2).
 # UPSTREAM_REPAIR_ATTEMPTS bounds the attempts (default 3). Nothing is merged.
 # A coder that stops at its turn limit is resumed once. The edits it already
-# made stay in the tree, and that stop does not end the job. When the update
-# changes .github/workflows/, the job checks that UPSTREAM_TOKEN has the
-# Workflows permission before the agents run. GitHub refuses that push
-# without it.
+# made stay in the tree, and that stop does not end the job. A diff that
+# changes .github/workflows/ is refused before the agents run. The token is
+# not given Workflows write. Action pins are an issue.
 #
 # A branch with any commit since main by an author other than
 # upstream@tabula.center is left alone. The next morning rebuilds the
@@ -23,7 +22,7 @@
 # unsigned and authored by upstream@tabula.center, so the morning run can
 # still tell a person's commit from its own.
 #
-#   tools/upstream-repair.sh --group G --report FILE
+#   tools/upstream-repair.sh --group kotlin|swift|rust-examples|nix-inputs --report FILE
 #
 # Reads GH_TOKEN, GITHUB_REPOSITORY and XAI_API_KEY. GROK_MODEL (default
 # grok-4.7) and GROK_EFFORT (default high) choose the model. GROK_BIN, when
@@ -69,10 +68,11 @@ frozen=(
     spec/happy-paths.md
     spec/matrix-files.md
     spec/tabular-center-fmt.md
+    .github/workflows
 )
 
 usage() {
-    echo "usage: tools/upstream-repair.sh --group kotlin|swift|rust-examples|nix-inputs|actions --report FILE" >&2
+    echo "usage: tools/upstream-repair.sh --group kotlin|swift|rust-examples|nix-inputs --report FILE" >&2
     exit 2
 }
 
@@ -92,7 +92,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$group" in
-    kotlin|swift|rust-examples|nix-inputs|actions) ;;
+    kotlin|swift|rust-examples|nix-inputs) ;;
     *) usage ;;
 esac
 [ -n "$report" ] && [ -f "$report" ] || usage
@@ -156,9 +156,6 @@ checks_for() {
             ;;
         nix-inputs)
             echo "nix run .#verify"
-            ;;
-        actions)
-            echo "nix run .#verify -- no-comments"
             ;;
     esac
 }
@@ -325,8 +322,8 @@ check once, as one command, and fix the first failure it reports. Do not
 open flake.lock, Cargo.lock, gradle-lock.json, Package.resolved, or
 swift-lock.json. They are omitted from the diff because a lockfile is not a
 source change, and the report names every version that moved. Prefer the one
-failing step over the whole suite. For the actions group, the pull request's
-ci.yml is what runs the new pins; no-comments is only the local check.
+failing step over the whole suite. Do not edit .github/workflows/: action
+pins are an issue, and this token cannot push that directory.
 
 Rules:
 - spec/ prose is normative. Do not edit it. spec/conformance fixtures and
@@ -667,7 +664,7 @@ update_pr() {
 }
 
 workflow_grant_error() {
-    echo "::error::UPSTREAM_TOKEN cannot update .github/workflows. Set the token's repository permission Workflows to read and write, then approve that change for the organization (RELEASING.md, The upstream job)." >&2
+    echo "::error::UPSTREAM_TOKEN cannot update .github/workflows, and it is not given that permission. Action pins are the issue \"Upstream: action pins\" (RELEASING.md, The upstream job)." >&2
     exit 1
 }
 

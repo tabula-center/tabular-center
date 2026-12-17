@@ -199,10 +199,12 @@ token and one API key, made once:
    - *Repository access:* **Only select repositories** ->
      `tabula-center/tabular-center`. Not the Swift mirror; not "All".
    - *Permissions*, repository: **Contents** read and write (push the
-     `upstream/*` branches), **Pull requests** read and write, **Workflows**
-     read and write (the `actions` group edits `.github/workflows/`, and
-     GitHub refuses that push without it), **Issues** read and write (the
-     report issue). Metadata read-only is added by GitHub. Nothing else.
+     `upstream/*` branches), **Pull requests** read and write, **Issues**
+     read and write (the report issue and the action-pin issue). Metadata
+     read-only is added by GitHub. Nothing else. Not **Workflows**: that
+     permission can rewrite `ci.yml` and `publish.yml`, and the actions
+     group does not edit those files. It opens an issue whose body is the
+     patch.
    - *Expiration:* the shortest you will renew; the job fails with an
      authentication error, by name, when it lapses.
 2. **Environment.** This repository -> Settings -> Environments -> New
@@ -214,7 +216,9 @@ token and one API key, made once:
 3. **Try it.** Actions -> upstream -> Run workflow. Each group either says
    "nothing newer" or opens a pull request whose checks are ci.yml's. A group
    with an update runs the repair graph before that pull request is current,
-   and the job waits for ci.yml, so a run can take hours.
+   and the job waits for ci.yml, so a run can take hours. Action pins open
+   or update one issue, "Upstream: action pins", or close it when every pin
+   matches its newest release. That job does not need `XAI_API_KEY`.
 
 Renewing: generate a new token with the same settings and replace the secret;
 nothing else changes. Replacing `XAI_API_KEY` is the same: the secret only.
@@ -236,12 +240,14 @@ all* ("Bad credentials"): mistyped, expired or revoked. *Cannot write*: the
 organization has not approved it yet -- a pending fine-grained token can still
 read this public repository, so a fetch succeeds while every write and API
 call fails -- or its repository access or permissions are wrong. The update
-job also stops when `XAI_API_KEY` is empty. *Cannot update workflows*: the
-token can write the repository and still cannot change `.github/workflows/`.
-The actions group stops before the agents when its diff touches those files.
-Set **Workflows** to read and write and approve the token again. The
-repository is public, so the token can read ci.yml's check runs without an
-Actions permission; a private repository would need that permission too.
+job also stops when `XAI_API_KEY` is empty. The report job and the
+action-pins job do not use that key. *Cannot update workflows*: a push that
+changes `.github/workflows/` is refused. The token is not given that
+permission, on purpose. Action pins are the issue "Upstream: action pins",
+and a person applies the patch. The repair graph stops before the agents
+if a group's diff touches those files. The repository is public, so the
+token can read ci.yml's check runs without an Actions permission; a private
+repository would need that permission too.
 
 ### Turning a registry on
 

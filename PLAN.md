@@ -482,7 +482,8 @@ in Kotlin and Swift; what a user must match is compilers, KSP and the JVM.
 - [x] U3. **Decided: a fine-grained personal access token**, scoped to this
       repository only, with Contents, Pull requests, **Workflows** and Issues write
       (GitHub refuses a push that changes `.github/workflows/` without the
-      last, and U4 makes the job edit the pinned actions there), the shortest
+      last, and U4 makes the job edit the pinned actions there; Workflows
+      write was later dropped with that pull request), the shortest
       expiry offered, stored as `UPSTREAM_TOKEN` in the `upstream`
       environment, which allows only the default branch. Its expiry is a
       known failure: the job reports an authentication error by name, and
@@ -501,7 +502,8 @@ in Kotlin and Swift; what a user must match is compilers, KSP and the JVM.
       GitHub for the action's newest release tag, resolves the tag to its
       commit, and rewrites both the SHA and the annotation -- a new `actions`
       group with its own PR. The annotation stays exempt from ARCHITECTURE 15
-      because the job reads it, not because Dependabot would
+      because the job reads it, not because Dependabot would. Later reversed:
+      the group files the patch as an issue instead of opening that pull request
 - [x] U5. Where the compatibility tables live: data in
       `compatibility.toml` (one entry per released version, appended by
       `nix run .#release` from `dependencies.toml` as it tags), rendered by
@@ -631,6 +633,19 @@ in Kotlin and Swift; what a user must match is compilers, KSP and the JVM.
       one matrix job. The `upstream-repair` check
       (`tools/tests/upstream-repair.sh`) runs that loop against a stand-in
       grok and gh
+- [x] **Action pins are an issue, not a pull request.** Workflows write lets
+      the token replace `ci.yml` and `publish.yml`, and GitHub has no
+      permission that covers only the pin lines. `uses:` is a literal, so a
+      versions file cannot select the action. The `actions` group no longer
+      edits the tree or opens `upstream/actions`. It opens or updates one
+      issue, "Upstream: action pins", whose body is the unified diff (`git
+      apply` from the repository root), and closes that issue when every
+      pinned action matches its newest release. Unpinned `uses:` lines stay
+      notes. The other groups are unchanged: they write `dependencies.toml`
+      and lockfiles, which Contents write can push. `UPSTREAM_TOKEN` is not
+      given Workflows write. A repair diff that touches `.github/workflows/`
+      is refused before the agents run, and the coder's edits there are
+      restored
 - [x] `compatibility.toml`, backfilled for every release so far from the
       tags (each tag's manifests are the record), and appended by `release`.
       **Done** (expected to work, not yet observed): `tools/compat add`

@@ -18,6 +18,7 @@ in
   deps-consistent = verify "deps-consistent";
   compatibility = verify "compatibility";
   upstream-repair = verify "upstream-repair";
+  upstream-actions = verify "upstream-actions";
 
   matrix-covered = verify "matrix-covered";
 

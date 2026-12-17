@@ -1020,9 +1020,10 @@ tabular-center/
     │                             #   tabular-center-*/tools/verify by name
     ├── compat                   # compatibility.toml: a record per release; add, backfill, check
     ├── deps                     # dependencies.toml: sync it into every manifest, check none drifted
-    ├── upstream                 # newer upstream versions; --update applies them (network)
+    ├── upstream                 # newer upstream versions; --update applies them, except action pins (network)
     ├── upstream-repair.sh       # Grok coder, Grok reviewer, push, watch ci.yml (network)
     ├── tests/upstream-repair.sh # that graph, against a stand-in grok and gh
+    ├── tests/upstream-actions.sh # the action-pin patch, against a stand-in curl
     ├── no-comments              # the Cleanness rule (§15), over the file types migrated
     └── docs                     # writes doc/, the Pages site: build output, deployed
                                   #   by .github/workflows/pages.yml; `tools/verify
@@ -1266,8 +1267,8 @@ not prose for a person:
   `.tb.swift`, and `// swift-tools-version:` in a `Package.swift`;
 - `# shellcheck disable=`, `source=`, `shell=`;
 - the version annotation on an action pinned to a commit
-  (`uses: owner/action@<40 hex> # v1.2.3`), which Dependabot reads to update
-  the pin;
+  (`uses: owner/action@<40 hex> # v1.2.3`), which `tools/upstream` reads to
+  build the action-pin patch;
 - in a `justfile`, the comment line directly above a recipe, which
   `just --list` shows as the recipe's description;
 - the column-header line above a matrix (`//    Start    Tick    Cancel`):
@@ -1430,9 +1431,10 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   workflow's own token for every github.com URL, ahead of the mirror token,
   and the push would be refused as `github-actions[bot]`'s.
 - **`upstream.yml` runs daily** (an off-the-hour minute; top-of-hour cron is
-  delayed or dropped under load) and on demand: a matrix over the groups,
-  each running `nix run .#upstream -- --group G --update` and, when the tree
-  changed, `nix run .#upstream-repair`. That is the repair graph. A Grok coder
+  delayed or dropped under load) and on demand: a matrix over `nix-inputs`,
+  `kotlin`, `swift` and `rust-examples`, each running
+  `nix run .#upstream -- --group G --update` and, when the tree changed,
+  `nix run .#upstream-repair`. That is the repair graph. A Grok coder
   fixes what the update broke, a Grok reviewer accepts or rejects the tree
   against `spec/`, the job pushes `upstream/G` and opens or updates that one
   pull request, then watches `ci.yml` until every job has finished. A check
@@ -1444,8 +1446,13 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   earlier job, so the graph is the loop in `tools/upstream-repair.sh`, inside the
   one matrix job (six hours, then the job is stopped). A `report` job keeps
   one issue, "Upstream: versions needing a decision", for what needs a person.
-  When the diff changes `.github/workflows/`, the job checks the token's
-  Workflows permission before the agents run. It pushes with `UPSTREAM_TOKEN`, a fine-grained personal access token in the
+  An `action-pins` job keeps a second issue, "Upstream: action pins": the body
+  is the unified diff for every commit-pinned action behind its newest
+  release, applied from the repository root with `git apply`, and the issue
+  is closed once every pin matches. That job does not edit
+  `.github/workflows/`, and it does not need `XAI_API_KEY`. A repair diff that
+  touches that directory is refused before the agents run, and the coder's
+  edits there are restored. The token is not given Workflows write. It pushes with `UPSTREAM_TOKEN`, a fine-grained personal access token in the
   `upstream` environment, because a pull request opened with the workflow's
   `GITHUB_TOKEN` triggers no workflows and would carry no checks. The agents
   use `XAI_API_KEY` from the same environment, and the `grok` binary is pinned
@@ -2095,6 +2102,9 @@ way it is when that is not obvious:
   `tools/upstream-repair.sh` against a local bare repository and a stand-in
   grok and gh. The coder, the reviewer, the push and the watch are the same
   loop the morning job runs. The check never calls Grok or GitHub.
+- `upstream-actions`: `tools/tests/upstream-actions.sh` runs the actions
+  group against a stand-in `curl`. The worktree stays clean, and the report's
+  patch applies with `git apply`. The check never calls GitHub.
 
 **Rust.**
 - `fmt` and `clippy` cover both cargo workspaces (the examples sit outside

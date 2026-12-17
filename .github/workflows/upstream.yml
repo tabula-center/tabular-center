@@ -1,8 +1,10 @@
 # Daily: ask every upstream for its newest version, and open -- or update in
 # place -- one pull request per group with the change applied: nix-inputs,
-# kotlin, swift, rust-examples, actions. What needs a person (a `manual`
-# dependency with a newer upstream, a Kotlin waiting for its KSP) goes into one
-# issue instead, updated in place.
+# kotlin, swift, rust-examples. What needs a person (a `manual` dependency
+# with a newer upstream, a Kotlin waiting for its KSP) goes into one issue,
+# updated in place. Action pins go into a second issue, "Upstream: action
+# pins", whose body is the unified diff to apply. That job does not edit
+# .github/workflows/.
 #
 # When a group changes the tree, tools/upstream-repair.sh runs the repair graph
 # on it: a Grok coder, a Grok reviewer against spec/, a push, then a watch of
@@ -38,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [nix-inputs, kotlin, swift, rust-examples, actions]
+        group: [nix-inputs, kotlin, swift, rust-examples]
     concurrency:
       group: upstream-${{ matrix.group }}
       cancel-in-progress: false
@@ -133,4 +135,54 @@ jobs:
             gh issue edit "$number" --body-file "$RUNNER_TEMP/report.md"
           else
             gh issue create --title "$title" --body-file "$RUNNER_TEMP/report.md"
+          fi
+
+  action-pins:
+    runs-on: ubuntu-latest
+    environment: upstream
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check UPSTREAM_TOKEN before doing any work
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::UPSTREAM_TOKEN is empty: add it as a secret of the upstream environment (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          if ! login="$(gh api user --jq .login 2>&1)"; then
+            echo "::error::GitHub does not accept UPSTREAM_TOKEN at all ($login): it is mistyped, expired or revoked. Generate a new one (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          push="$(gh api "repos/$GITHUB_REPOSITORY" --jq .permissions.push 2>/dev/null || true)"
+          if [ "$push" != true ]; then
+            echo "::error::UPSTREAM_TOKEN belongs to $login but cannot write to $GITHUB_REPOSITORY: it is awaiting the organization's approval, or its repository access or permissions are wrong (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          echo "UPSTREAM_TOKEN: $login, with write access to $GITHUB_REPOSITORY"
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Open or update the action-pin issue
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+        run: |
+          nix run .#upstream -- --group actions --report "$RUNNER_TEMP/actions.md"
+          title="Upstream: action pins"
+          number="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if grep -q '^diff --git ' "$RUNNER_TEMP/actions.md"; then
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$RUNNER_TEMP/actions.md"
+              echo "updated issue $number"
+            else
+              gh issue create --title "$title" --body-file "$RUNNER_TEMP/actions.md"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "Every pinned action matches its newest release."
+            echo "closed issue $number"
+          else
+            echo "action pins are current"
           fi

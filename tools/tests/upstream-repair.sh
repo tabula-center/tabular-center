@@ -7,8 +7,8 @@
 # check that later goes green, attempts running out, checks that never start,
 # and a token refused before commit. A coder that stops at its turn limit is
 # resumed once and the edit from both calls is kept. An update that changes
-# .github/workflows/ is refused before the agents when the token lacks the
-# Workflows permission.
+# .github/workflows/ is refused before the agents. The token is not given
+# Workflows write.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
