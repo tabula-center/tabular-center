@@ -2,7 +2,8 @@
 # The actions group, without GitHub. A stand-in curl answers the release and
 # commit queries. The worktree stays clean, including under --update, and the
 # report's patch applies with git apply. A pin that already matches writes
-# no patch.
+# no patch. A run that never creates the pin scratch still exits 0, and an
+# unknown group still exits 2.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -113,5 +114,20 @@ if grep -q '^diff --git ' "$ROOT/current.md"; then
     fail "current pins produced a diff"
 fi
 grep -q "changes: 0" "$ROOT/out2" || fail "current count: $(cat "$ROOT/out2")"
+
+set +e
+bash "$work/tools/upstream" --group nix-inputs >"$ROOT/nix-out" 2>"$ROOT/nix-err"
+nix_status=$?
+set -e
+[ "$nix_status" -eq 0 ] || fail "nix-inputs without --update exited $nix_status: $(cat "$ROOT/nix-err" "$ROOT/nix-out")"
+grep -q "run with --update" "$ROOT/nix-out" || fail "nix-inputs stdout: $(cat "$ROOT/nix-out")"
+grep -q "changes: 0" "$ROOT/nix-out" || fail "nix-inputs count: $(cat "$ROOT/nix-out")"
+
+set +e
+bash "$work/tools/upstream" >"$ROOT/none-out" 2>"$ROOT/none-err"
+none_status=$?
+set -e
+[ "$none_status" -eq 2 ] || fail "missing group exited $none_status: $(cat "$ROOT/none-err" "$ROOT/none-out")"
+grep -q "unknown group: ''" "$ROOT/none-err" || fail "missing group stderr: $(cat "$ROOT/none-err")"
 
 echo ok

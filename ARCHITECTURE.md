@@ -2104,7 +2104,8 @@ way it is when that is not obvious:
   loop the morning job runs. The check never calls Grok or GitHub.
 - `upstream-actions`: `tools/tests/upstream-actions.sh` runs the actions
   group against a stand-in `curl`. The worktree stays clean, and the report's
-  patch applies with `git apply`. The check never calls GitHub.
+  patch applies with `git apply`. A run that does not build the pin scratch
+  exits 0, and an unknown group exits 2. The check never calls GitHub.
 
 **Rust.**
 - `fmt` and `clippy` cover both cargo workspaces (the examples sit outside

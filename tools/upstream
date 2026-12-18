@@ -29,7 +29,11 @@ cd "$(dirname "$0")/.."
 pin_scratch=""
 action_patch=""
 cleanup() {
-    [ -n "$pin_scratch" ] && rm -rf "$pin_scratch"
+    local status=$?
+    if [ -n "$pin_scratch" ]; then
+        rm -rf "$pin_scratch"
+    fi
+    exit "$status"
 }
 trap cleanup EXIT
 
