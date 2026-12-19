@@ -242,10 +242,13 @@ read this public repository, so a fetch succeeds while every write and API
 call fails -- or its repository access or permissions are wrong. The update
 job also stops when `XAI_API_KEY` is empty. The report job and the
 action-pins job do not use that key. *Cannot update workflows*: a push that
-changes `.github/workflows/` is refused. The token is not given that
-permission, on purpose. Action pins are the issue "Upstream: action pins",
-and a person applies the patch. The repair graph stops before the agents
-if a group's diff touches those files. The repository is public, so the
+changes `.github/workflows/` against `main` is refused. The token is not
+given that permission, on purpose. Action pins are the issue "Upstream:
+action pins", and a person applies the patch. The repair graph stops before
+the agents when the group's own diff against `main` touches those files. A
+branch that only lacks workflow commits already on `main` is not that case:
+the same path and contents exist on `main`, and GitHub accepts the push
+without Workflows write. The repository is public, so the
 token can read ci.yml's check runs without an Actions permission; a private
 repository would need that permission too.
 

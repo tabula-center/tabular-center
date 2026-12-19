@@ -7,8 +7,9 @@
 # check that later goes green, attempts running out, checks that never start,
 # and a token refused before commit. A coder that stops at its turn limit is
 # resumed once and the edit from both calls is kept. An update that changes
-# .github/workflows/ is refused before the agents. The token is not given
-# Workflows write.
+# .github/workflows/ against main is refused before the agents. A branch that
+# is only behind workflow files already on main is repaired. The token is not
+# given Workflows write.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -367,6 +368,22 @@ grep -q "cannot update .github/workflows" "$ROOT/wf.err" || fail "workflow messa
 if git -C "$work/../bare" rev-parse --verify --quiet refs/heads/upstream/kotlin >/dev/null; then
     fail "missing Workflows permission pushed a branch"
 fi
+
+echo "== a branch behind main is not a workflow edit =="
+work="$(new_repo behind)"
+rm -f "$MOCK/calls" "$MOCK/shas" "$MOCK/pr-state"
+: >"$MOCK/calls"
+git -C "$work" push -q origin HEAD:upstream/kotlin
+sed -i 's/pull_request:/push:/' "$work/.github/workflows/ci.yml"
+git -C "$work" add .github/workflows/ci.yml
+git -C "$work" commit -q -m "workflow on main"
+git -C "$work" push -q origin main
+export MOCK_CI=green MOCK_REVIEW=approve MOCK_TOUCH_DEPS= MOCK_SECRET= MOCK_MAX_TURNS= MOCK_WORKFLOW_GRANT=deny
+printf 'version = "2"\n' >"$work/dependencies.toml"
+run_repair "$work" >"$ROOT/behind.out"
+grep -q "mode moved" "$ROOT/behind.out" || fail "behind branch mode: $(cat "$ROOT/behind.out")"
+grep -q "repair: upstream/kotlin is green" "$ROOT/behind.out" || fail "behind branch was treated as a workflow edit: $(cat "$ROOT/behind.out")"
+git -C "$work" diff --quiet origin/main HEAD -- .github/workflows || fail "repair changed workflow files against main"
 
 echo "== token in the diff is not pushed =="
 work="$(new_repo secret)"

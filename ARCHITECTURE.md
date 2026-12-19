@@ -1450,9 +1450,11 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   is the unified diff for every commit-pinned action behind its newest
   release, applied from the repository root with `git apply`, and the issue
   is closed once every pin matches. That job does not edit
-  `.github/workflows/`, and it does not need `XAI_API_KEY`. A repair diff that
-  touches that directory is refused before the agents run, and the coder's
-  edits there are restored. The token is not given Workflows write. It pushes with `UPSTREAM_TOKEN`, a fine-grained personal access token in the
+  `.github/workflows/`, and it does not need `XAI_API_KEY`. A repair diff
+  against `main` that touches that directory is refused before the agents
+  run, and the coder's edits there are restored. A branch that is only
+  behind workflow files already on `main` is not refused. The token is not
+  given Workflows write. It pushes with `UPSTREAM_TOKEN`, a fine-grained personal access token in the
   `upstream` environment, because a pull request opened with the workflow's
   `GITHUB_TOKEN` triggers no workflows and would carry no checks. The agents
   use `XAI_API_KEY` from the same environment, and the `grok` binary is pinned

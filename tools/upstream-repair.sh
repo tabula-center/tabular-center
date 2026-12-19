@@ -11,9 +11,11 @@
 # UPSTREAM_REVIEW_ROUNDS times in the attempt (default 2).
 # UPSTREAM_REPAIR_ATTEMPTS bounds the attempts (default 3). Nothing is merged.
 # A coder that stops at its turn limit is resumed once. The edits it already
-# made stay in the tree, and that stop does not end the job. A diff that
-# changes .github/workflows/ is refused before the agents run. The token is
-# not given Workflows write. Action pins are an issue.
+# made stay in the tree, and that stop does not end the job. A diff against
+# main that changes .github/workflows/ is refused before the agents run.
+# Catching the branch up to workflow files already on main is not that diff:
+# GitHub allows the push when the same path and contents exist on another
+# branch. The token is not given Workflows write. Action pins are an issue.
 #
 # A branch with any commit since main by an author other than
 # upstream@tabula.center is left alone. The next morning rebuilds the
@@ -700,13 +702,8 @@ push_branch() {
 }
 
 assert_workflow_grant() {
-    local base code=0
-    if git rev-parse --verify --quiet "origin/${branch}" >/dev/null; then
-        base="origin/${branch}"
-    else
-        base="$main_ref"
-    fi
-    if ! git diff --name-only "$base" HEAD -- .github/workflows | grep -q .; then
+    local code=0
+    if ! git diff --name-only "$main_ref" HEAD -- .github/workflows | grep -q .; then
         return 0
     fi
     gh api --method PUT "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/ci.yml" \

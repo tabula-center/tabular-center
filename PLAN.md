@@ -643,9 +643,10 @@ in Kotlin and Swift; what a user must match is compilers, KSP and the JVM.
       pinned action matches its newest release. Unpinned `uses:` lines stay
       notes. The other groups are unchanged: they write `dependencies.toml`
       and lockfiles, which Contents write can push. `UPSTREAM_TOKEN` is not
-      given Workflows write. A repair diff that touches `.github/workflows/`
-      is refused before the agents run, and the coder's edits there are
-      restored
+      given Workflows write. A repair diff against `main` that touches
+      `.github/workflows/` is refused before the agents run, and the coder's
+      edits there are restored. A branch catching up to workflow files
+      already on `main` is not that diff
 - [x] `compatibility.toml`, backfilled for every release so far from the
       tags (each tag's manifests are the record), and appended by `release`.
       **Done** (expected to work, not yet observed): `tools/compat add`
