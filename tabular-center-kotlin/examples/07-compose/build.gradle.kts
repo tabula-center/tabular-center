@@ -12,7 +12,7 @@ plugins {
     kotlin("jvm") version "2.5.0"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
     id("org.jetbrains.compose") version "1.13.0"
-    id("com.google.devtools.ksp") version "2.3.15"
+    id("com.google.devtools.ksp") version "2.3.16"
 }
 
 val tabulaRepo: String? = System.getenv("TABULAR_CENTER_MAVEN_REPO")?.takeIf { it.isNotBlank() }
