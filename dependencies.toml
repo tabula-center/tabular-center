@@ -18,7 +18,7 @@ policy = "auto"
 reaches-users = true
 
 [ksp]
-version = "2.3.15"
+version = "2.3.16"
 policy = "auto"
 reaches-users = true
 follows = "kotlin"

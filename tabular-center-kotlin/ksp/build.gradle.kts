@@ -19,7 +19,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.google.devtools.ksp:symbol-processing-api:2.3.15")
+    implementation("com.google.devtools.ksp:symbol-processing-api:2.3.16")
 }
 
 sourceSets["main"].kotlin {
