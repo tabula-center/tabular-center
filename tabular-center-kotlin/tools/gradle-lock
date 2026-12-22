@@ -74,11 +74,6 @@ if [ -n "${TABULAR_CENTER_JDK_HOME:-}" ]; then
     echo "jdk    $TABULAR_CENTER_JDK_HOME (pinned)"
 fi
 
-# Three tries. Gradle caches a miss for this home, so a refused GET on the
-# first attempt would fail the next two without --refresh-dependencies.
-# The last attempt adds the stack trace: the summary line does not say
-# whether the cause was the network, the JVM's trust store, or an absent
-# artifact.
 gradle_resolve() {
     local example="$1"
     shift
