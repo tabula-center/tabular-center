@@ -12,7 +12,12 @@
 # and matching their hash. A repository that times out or refuses is retried
 # before the next one is asked: Maven Central and the plugin portal often
 # serve the same bytes, and one failed GET would record the second URL and
-# fail the check. ARCHITECTURE.md 16, "Scripts".
+# fail the check. The build itself is tried three times for the same reason.
+# Gradle reports a refused connection, a certificate it will not read, and an
+# artifact that is really absent as one "was not found". Later attempts
+# refresh the dependency cache so that sentence is not replayed from a miss,
+# and the last attempt prints the stack trace that names which of the three
+# it was. ARCHITECTURE.md 16, "Scripts".
 set -uo pipefail
 
 export LC_ALL=C
@@ -69,26 +74,53 @@ if [ -n "${TABULAR_CENTER_JDK_HOME:-}" ]; then
     echo "jdk    $TABULAR_CENTER_JDK_HOME (pinned)"
 fi
 
+# Three tries. Gradle caches a miss for this home, so a refused GET on the
+# first attempt would fail the next two without --refresh-dependencies.
+# The last attempt adds the stack trace: the summary line does not say
+# whether the cause was the network, the JVM's trust store, or an absent
+# artifact.
+gradle_resolve() {
+    local example="$1"
+    shift
+    local attempt args
+    for attempt in 1 2 3; do
+        args=(--no-daemon --console=plain -p "$example" "${jvm_flags[@]}")
+        if [ "$attempt" -gt 1 ]; then
+            args+=(--refresh-dependencies)
+        fi
+        if [ "$attempt" -eq 3 ]; then
+            args+=(--stacktrace)
+        fi
+        if GRADLE_USER_HOME="$guh" TABULAR_CENTER_MAVEN_REPO="" \
+            gradle "${args[@]}" "$@"; then
+            return 0
+        fi
+        if [ "$attempt" -lt 3 ]; then
+            echo "gradle-lock: resolving $example failed (attempt $attempt of 3); retrying"
+            sleep $((attempt * 10))
+        fi
+    done
+    return 1
+}
+
 for example in "${EXAMPLES[@]}"; do
     echo "== resolving $example (this reaches the network) =="
-    if ! GRADLE_USER_HOME="$guh" TABULAR_CENTER_MAVEN_REPO="" \
-        gradle --no-daemon --console=plain -p "$example" \
-        "${jvm_flags[@]}" build; then
+    if ! gradle_resolve "$example" build; then
         echo
         echo "gradle-lock: the online build of $example failed, so there is"
         echo "  nothing to lock. This command needs Maven access. If you are"
         echo "  inside 'nix develop' or a nix build, you do not have it -- run"
         echo "  it on a machine that does, and commit the result."
+        echo "  The trace above is from the third attempt."
         exit 1
     fi
 
     if grep -q 'resolveForLock' "$example/build.gradle.kts"; then
         for target in "${DESKTOP_TARGETS[@]}"; do
             echo "== resolving $example for $target (this reaches the network) =="
-            if ! GRADLE_USER_HOME="$guh" TABULAR_CENTER_MAVEN_REPO="" \
-                gradle --no-daemon --console=plain -p "$example" \
-                "${jvm_flags[@]}" -PdesktopTarget="$target" resolveForLock; then
+            if ! gradle_resolve "$example" -PdesktopTarget="$target" resolveForLock; then
                 echo "gradle-lock: resolving $example for $target failed"
+                echo "  The trace above is from the third attempt."
                 exit 1
             fi
         done
