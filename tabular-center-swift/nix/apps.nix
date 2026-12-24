@@ -8,7 +8,7 @@
 ctx:
 
 let
-  inherit (ctx) pkgs lib commonInputs swiftPkgs swiftSetup swiftChecked;
+  inherit (ctx) pkgs lib commonInputs swiftPkgs swiftSetup swiftChecked swiftIcuLink;
 
   cdRoot = ''
     if root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
@@ -27,7 +27,9 @@ let
 
   verify = pkgs.writeShellApplication {
     name = "tabular-center-verify-swift";
-    runtimeInputs = commonInputs ++ [ pkgs.git ] ++ lib.optionals swiftChecked swiftPkgs;
+    runtimeInputs = commonInputs ++ [ pkgs.git ] ++ lib.optionals swiftChecked (
+      lib.optionals (!pkgs.stdenv.hostPlatform.isDarwin) [ swiftIcuLink ] ++ swiftPkgs
+    );
     text = ''
       ${cdRoot}
       ${swiftSetup}

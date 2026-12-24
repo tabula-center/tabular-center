@@ -5,6 +5,13 @@
 # of the arrangement that compiles and runs on Linux and Darwin; each choice,
 # and the failure that forced it, is ARCHITECTURE.md 16, "Nix: Swift". A check
 # sees this directory, spec/ and .editorconfig.
+#
+# Linux's libicucore.so records DT_NEEDED on the ICU libraries and exports
+# none of their symbols. Foundation's undefined references resolve at load
+# time through that chain, and bfd still rejects them at link time. Darwin's
+# libicucore re-exports, so the allowance is Linux-only. The manifest loader
+# invokes swiftc by the name on PATH, so the flag arrives as that executable
+# rather than as a SwiftPM argument.
 { self, system, nixpkgs, nixpkgs-swift }:
 
 let
@@ -48,7 +55,7 @@ let
     else null;
 
 
-  swiftAvailable = stdenv.isDarwin || builtins.hasAttr "swift" swiftPkgsSet;
+  swiftAvailable = stdenv.hostPlatform.isDarwin || builtins.hasAttr "swift" swiftPkgsSet;
 
   swiftChecked = swiftAvailable;
 
@@ -57,6 +64,10 @@ let
       map (n: swiftPkgsSet.swiftPackages.${n} or null) [ "swift-unwrapped" ]
     )
   );
+
+  swiftIcuLink = pkgs.writeShellScriptBin "swiftc" ''
+    exec ${swiftPkgsSet.swift}/bin/swiftc -Xlinker --allow-shlib-undefined "$@"
+  '';
 
   swiftBase = lib.optionals swiftAvailable [
     swiftPkgsSet.swift
@@ -72,7 +83,8 @@ let
     ++ lib.optionals (builtins.hasAttr "swiftpm" swiftPkgsSet) [
       (if swiftpmPluginSupport != null then swiftpmPluginSupport else swiftPkgsSet.swiftpm)
     ]
-    ++ lib.optionals (builtins.hasAttr "swift-format" swiftPkgsSet) [ swiftPkgsSet.swift-format ];
+    ++ lib.optionals (builtins.hasAttr "swift-format" swiftPkgsSet) [ swiftPkgsSet.swift-format ]
+    ++ lib.optionals (!stdenv.hostPlatform.isDarwin && swiftAvailable) [ swiftIcuLink ];
 
 
   swiftLibraryPath = lib.concatStringsSep ":" (
@@ -130,11 +142,13 @@ let
 in
 {
   inherit self system pkgs lib has specSrc langSrc editorconfig swiftAvailable swiftChecked swiftPkgs
-    swiftLibraryPath swiftSetup swiftDeps swiftpmPluginSupport commonInputs
+    swiftLibraryPath swiftSetup swiftDeps swiftpmPluginSupport swiftIcuLink commonInputs
     mkCheck mkShell;
 
   toolchain = {
-    inputs = lib.optionals swiftChecked swiftPkgs;
+    inputs = lib.optionals swiftChecked (
+      lib.optionals (!stdenv.hostPlatform.isDarwin) [ swiftIcuLink ] ++ swiftPkgs
+    );
     env = { NIX_CC = "${pkgs.stdenv.cc}"; NIX_CC_USE_RESPONSE_FILE = "0"; };
     setup = lib.optionalString swiftChecked swiftSetup;
     available = swiftChecked;
