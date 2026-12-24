@@ -10,8 +10,9 @@
 # none of their symbols. Foundation's undefined references resolve at load
 # time through that chain, and bfd still rejects them at link time. Darwin's
 # libicucore re-exports, so the allowance is Linux-only. The manifest loader
-# invokes swiftc by the name on PATH, so the flag arrives as that executable
-# rather than as a SwiftPM argument.
+# invokes swiftc by the name on PATH, and the driver then looks beside that
+# executable for swift and swift-autolink-extract. The wrapper bin therefore
+# holds the whole toolchain, with only swiftc rewritten to pass the flag.
 { self, system, nixpkgs, nixpkgs-swift }:
 
 let
@@ -59,14 +60,19 @@ let
 
   swiftChecked = swiftAvailable;
 
-  swiftLibOnly = lib.optionals (builtins.hasAttr "swiftPackages" swiftPkgsSet) (
-    lib.filter (x: x != null) (
-      map (n: swiftPkgsSet.swiftPackages.${n} or null) [ "swift-unwrapped" ]
-    )
-  );
-
-  swiftIcuLink = pkgs.writeShellScriptBin "swiftc" ''
-    exec ${swiftPkgsSet.swift}/bin/swiftc -Xlinker --allow-shlib-undefined "$@"
+  swiftIcuLink = pkgs.runCommand "swiftc-icu-link" { } ''
+    mkdir -p "$out/bin"
+    for tool in ${swiftPkgsSet.swift}/bin/*; do
+      name="''${tool##*/}"
+      if [ "$name" = swiftc ]; then
+        printf '%s\n' '#!${pkgs.runtimeShell}' \
+          'exec ${swiftPkgsSet.swift}/bin/swiftc -Xlinker --allow-shlib-undefined "$@"' \
+          > "$out/bin/swiftc"
+        chmod +x "$out/bin/swiftc"
+      else
+        ln -s "$tool" "$out/bin/$name"
+      fi
+    done
   '';
 
   swiftBase = lib.optionals swiftAvailable [
@@ -74,10 +80,6 @@ let
     swiftPkgsSet.binutils
     swiftPkgsSet.stdenv.cc
   ];
-
-  swiftBaseLibraryPath = lib.concatStringsSep ":" (
-    lib.concatMap (p: [ "${p}/lib" "${p}/lib/swift/linux" ]) (swiftBase ++ swiftLibOnly)
-  );
 
   swiftPkgs = swiftBase
     ++ lib.optionals (builtins.hasAttr "swiftpm" swiftPkgsSet) [
@@ -88,7 +90,7 @@ let
 
 
   swiftLibraryPath = lib.concatStringsSep ":" (
-    lib.concatMap (p: [ "${p}/lib" "${p}/lib/swift/linux" ]) (swiftPkgs ++ swiftLibOnly)
+    lib.concatMap (p: [ "${p}/lib" "${p}/lib/swift/linux" ]) swiftPkgs
   );
 
   swiftSetup = ''
