@@ -745,6 +745,21 @@ changes them. Decisions, not chores:
       justify a raise (edition 2024 needs 1.85; a feature the macro wants),
       write that rule into RELEASING.md, and raise only when a rule fires.
       Stable's number alone is not a reason
+- [x] **Rust MSRV, 1.94 -> 1.96** (December 2026, on the owner's direction
+      from the decision issue, which reported stable 1.100.1). The rule
+      selects the newest stable at least six months old on the day it is
+      raised: 1.96.0 (2026-05-28). 1.97.0 (2026-07-09) is under six months.
+      1.100.1 (2026-11-27) is the number the report printed, and 1.101.0
+      shipped the same day. The floor was about nine months behind stable,
+      short of the year-behind trigger, so this is the same kind of decision
+      as October, and it ships in the next minor (0.7.0; 0.6.2 is out).
+      Every `rust` site moved with it: the workspace and four examples'
+      `rust-version`, the formatter's, both `rust-toolchain.toml`s, and the
+      Nix fallback. The pinned rust-overlay already has `1.96.0`. `rust-gui`
+      stays 1.88, and `compatibility.toml`'s historical rows stay 1.94.
+      On 1.96.0, rustfmt, `clippy -D warnings`, the tests, `no_std` and the
+      eighteen compile-fail fixtures are clean, and so are the formatter's
+      tests, clippy and rustfmt. Nothing in 1.95 or 1.96 warned
 - [ ] **Swift tools, 5.9, and swift-syntax 509.** Blocked first by the
       toolchain, not the decision: nixpkgs' Swift is 5.10.1 (Darwin's
       `check-darwin` log shows `swift-5.10.1-lib`), so `swift-tools-version:

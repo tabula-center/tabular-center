@@ -5,6 +5,6 @@ members = ["tabular-center", "tabular-center-conformance"]
 [workspace.package]
 version = "0.6.2"
 edition = "2021"
-rust-version = "1.94"
+rust-version = "1.96"
 license = "MIT"
 repository = "https://github.com/tabula-center/tabular-center"

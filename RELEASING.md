@@ -124,6 +124,15 @@ behind (stable was 1.99.0); 1.94.0 (2026-03-05) was the newest release at
 least six months old, and present in the pinned rust-overlay, which 1.99.0
 was not yet.
 
+December 2026: 1.94 to **1.96**. The daily report said stable was 1.100.1
+(1.101.0 shipped the same day). 1.96.0 (2026-05-28) is the newest stable at
+least six months old on 2026-12-24; 1.97.0 (2026-07-09) is under six months,
+and the floor was about nine months behind stable, short of the year-behind
+trigger. The raise is the owner's direction on that report, the same kind of
+decision as October, and it ships in the next minor (0.7.0; 0.6.2 is out).
+The pinned rust-overlay already has `1.96.0`. The GUI example stays on
+`rust-gui` 1.88.
+
 ## Releasing
 
 ```sh
