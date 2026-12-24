@@ -2135,7 +2135,11 @@ way it is when that is not obvious:
   solutions agent, and the issue body holds one `git apply` patch per
   solution. A patch that does not apply is still filed. An agent that exits
   non-zero files nothing. `--list` matches `dependencies.toml` and the
-  workflow matrix. The check never calls Grok or GitHub.
+  workflow matrix. The check never calls Grok or GitHub. The copy `nix flake
+  check` builds from has no `.git` (the sandbox has no git, and a build
+  directory on another mount cannot walk up to the checkout). When this tree
+  is not already a worktree the test initializes one, so `git status` and
+  `git apply` run as they do in a checkout. An existing checkout is left alone.
 
 **Rust.**
 - `fmt` and `clippy` cover both cargo workspaces (the examples sit outside

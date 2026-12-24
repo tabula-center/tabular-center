@@ -5,6 +5,9 @@
 # A finding calls grok twice, and the issue holds one git apply patch per
 # solution. A patch that does not apply is still filed and marked. An agent
 # that exits non-zero files nothing. The grok pin matches tools/upstream-repair.sh.
+# nix flake check copies the tree without .git. When this directory is not
+# already a worktree, the test initializes one so git status and git apply
+# see the same tree a checkout does. An existing checkout is left alone.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -216,10 +219,27 @@ iced_sha="$(awk '
 peel="$(jq -r '.pins[] | select(.identity == "swift-syntax") | .state.revision' "$repo/tabular-center-swift/macros/Package.resolved")"
 [ -n "$peel" ] || fail "swift-syntax revision is missing"
 
+rust_ver="$(awk '
+    /^\[rust\]/ { inside = 1; next }
+    /^\[/ { inside = 0 }
+    inside && /^version[[:space:]]*=/ {
+        v = $0
+        sub(/^[^=]*=[[:space:]]*"/, "", v)
+        sub(/".*$/, "", v)
+        print v
+        exit
+    }
+' "$repo/dependencies.toml")"
+[ -n "$rust_ver" ] || fail "rust version is missing"
+case "$rust_ver" in
+    *.*.*) rust_tag="$rust_ver" ;;
+    *) rust_tag="${rust_ver}.0" ;;
+esac
+
 export PATH="$ROOT:$PATH"
 export MOCK_DIR MOCK_SHA256="$kotlin_sha" MOCK_VERSION="$kotlin_ver"
 export MOCK_ICED_SHA="$iced_sha" MOCK_ICED_NEWEST=0.14.0
-export MOCK_PEEL="$peel" MOCK_LATEST=1.94.0
+export MOCK_PEEL="$peel" MOCK_LATEST="$rust_tag"
 export MOCK_VERDICT=clean MOCK_DEP=kotlin
 export GH_TOKEN=supply-test-token XAI_API_KEY=supply-test-xai
 export GITHUB_REPOSITORY=tabula-center/tabular-center
@@ -230,6 +250,15 @@ jq -n '{structuredOutput:{verdict:"clean",summary:"Nothing in the packet is susp
 jq -n '{structuredOutput:{verdict:"finding",summary:"The release does something the version does not suggest.",findings:["unexpected install hook in the kotlin release"]},text:"finding"}' >"$MOCK_FINDING"
 
 cd "$repo"
+if ! repo_err="$(git rev-parse --is-inside-work-tree 2>&1)"; then
+    [ ! -e .git ] || fail "git refuses this checkout: ${repo_err}"
+    git init -q -b main
+    git config commit.gpgsign false
+    git config user.email "test@example.com"
+    git config user.name "test"
+    git add -A
+    git commit -q -m init
+fi
 before="$(git status --porcelain)"
 
 awk '
@@ -448,7 +477,7 @@ unchanged
 reset_mock
 run_dep rust
 [ "$run_status" -eq 0 ] || fail "rust clean exited $run_status: $(cat "$ROOT/err" "$ROOT/out")"
-grep -q 'pin-tag: 1.94.0' "$MOCK_DIR/prompt-1.md" || fail "rust tag: $(grep pin-tag "$MOCK_DIR/prompt-1.md")"
+grep -q "pin-tag: ${rust_tag}" "$MOCK_DIR/prompt-1.md" || fail "rust tag: $(grep pin-tag "$MOCK_DIR/prompt-1.md")"
 grep -q 'compare: pin and newest are the same tag' "$MOCK_DIR/prompt-1.md" || fail "rust compare: $(grep compare "$MOCK_DIR/prompt-1.md")"
 no_write rust
 unchanged
