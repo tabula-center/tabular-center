@@ -19,6 +19,7 @@ in
   compatibility = verify "compatibility";
   upstream-repair = verify "upstream-repair";
   upstream-actions = verify "upstream-actions";
+  upstream-supply = verify "upstream-supply";
 
   matrix-covered = verify "matrix-covered";
 

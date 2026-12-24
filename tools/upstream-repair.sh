@@ -56,6 +56,7 @@ frozen=(
     dependencies.toml
     tools/upstream
     tools/upstream-repair.sh
+    tools/upstream-supply.sh
     tools/deps
     tools/verify
     nix/apps.nix

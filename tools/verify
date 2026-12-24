@@ -13,7 +13,7 @@
 # Steps:  version docs matrix-covered diagnostics-coverage fixtures-complete
 #         no-bless no-generated diagnostics-tested renderings-agree tb-aligned
 #         licenses no-comments deps-consistent compatibility upstream-repair
-#         upstream-actions,
+#         upstream-actions upstream-supply,
 #         + every step the language scripts list
 #
 # Steps are declared once, in the arrays below; `--list` prints them for the
@@ -442,7 +442,7 @@ step_tb_aligned() {
 }
 
 LANGS=(rust kotlin swift fmt)
-ROOT_STEPS=(version docs matrix-covered diagnostics-coverage fixtures-complete no-bless no-generated diagnostics-tested renderings-agree tb-aligned licenses no-comments deps-consistent compatibility upstream-repair upstream-actions)
+ROOT_STEPS=(version docs matrix-covered diagnostics-coverage fixtures-complete no-bless no-generated diagnostics-tested renderings-agree tb-aligned licenses no-comments deps-consistent compatibility upstream-repair upstream-actions upstream-supply)
 
 lang_script() { echo "tabular-center-$1/tools/verify"; }
 
@@ -508,6 +508,7 @@ for s in "${steps[@]}"; do
         compatibility)        run compatibility        ./tools/compat check ;;
         upstream-repair)      run upstream-repair      ./tools/tests/upstream-repair.sh ;;
         upstream-actions)     run upstream-actions     ./tools/tests/upstream-actions.sh ;;
+        upstream-supply)      run upstream-supply      ./tools/tests/upstream-supply.sh ;;
         *)
             if sc="$(owner_of "$s")"; then
                 delegate "$sc" "$s"

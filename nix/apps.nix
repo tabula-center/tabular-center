@@ -1,7 +1,8 @@
 # The root's runnable entry points: `nix run .#verify` (every tools/verify
 # step), `.#docs [serve|build]`, `.#conformance`, and `.#release` and
-# `.#publish` from publish.nix, `.#upstream`, the daily dependency check, and
-# `.#upstream-repair`, the coder, reviewer and ci.yml watch. Apps run on the host and may touch the
+# `.#publish` from publish.nix, `.#upstream`, the daily dependency check,
+# `.#upstream-repair`, the coder, reviewer and ci.yml watch, and
+# `.#upstream-supply`, the supply-chain review of one dependency. Apps run on the host and may touch the
 # network, the git index and the working tree; checks may not. Each starts at
 # the repository root. table-diff, bench, gradle-lock and swift-lock belong to one
 # language and come from that language's flake.
@@ -123,6 +124,25 @@ let
       ./tools/upstream-repair.sh "$@"
     '';
   };
+
+  upstream-supply = pkgs.writeShellApplication {
+    name = "tabular-center-upstream-supply";
+    runtimeInputs = commonInputs ++ [
+      pkgs.git
+      pkgs.curl
+      pkgs.jq
+      pkgs.gh
+      pkgs.zstd
+      pkgs.coreutils
+      pkgs.gnused
+      pkgs.gawk
+      pkgs.gnugrep
+    ];
+    text = ''
+      ${cdRoot}
+      ./tools/upstream-supply.sh "$@"
+    '';
+  };
 in
 {
   conformance = app conformance "tabular-center-conformance"
@@ -145,6 +165,9 @@ in
 
   upstream-repair = app upstream-repair "tabular-center-upstream-repair"
     "Coder, reviewer, push and watch ci.yml until an upstream update is green";
+
+  upstream-supply = app upstream-supply "tabular-center-upstream-supply"
+    "Review one dependencies.toml entry for supply-chain signals";
 
   default = app verify "tabular-center-verify" "Run the checks";
 }

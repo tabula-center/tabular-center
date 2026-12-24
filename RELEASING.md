@@ -200,11 +200,12 @@ token and one API key, made once:
      `tabula-center/tabular-center`. Not the Swift mirror; not "All".
    - *Permissions*, repository: **Contents** read and write (push the
      `upstream/*` branches), **Pull requests** read and write, **Issues**
-     read and write (the report issue and the action-pin issue). Metadata
+     read and write (the report issue, the action-pin issue, and the
+     supply-chain issues). Metadata
      read-only is added by GitHub. Nothing else. Not **Workflows**: that
      permission can rewrite `ci.yml` and `publish.yml`, and the actions
      group does not edit those files. It opens an issue whose body is the
-     patch.
+     patch. The supply-chain review does not edit the tree either.
    - *Expiration:* the shortest you will renew; the job fails with an
      authentication error, by name, when it lapses.
 2. **Environment.** This repository -> Settings -> Environments -> New
@@ -219,6 +220,11 @@ token and one API key, made once:
    and the job waits for ci.yml, so a run can take hours. Action pins open
    or update one issue, "Upstream: action pins", or close it when every pin
    matches its newest release. That job does not need `XAI_API_KEY`.
+   `upstream-supply.yml` reviews each `dependencies.toml` entry. A finding
+   opens or updates one issue, "Supply chain: <dep>", whose body is a
+   `git apply` diff per solution, and a clean review closes that issue.
+   Those jobs use `XAI_API_KEY` and do not push. A finding or a crashed
+   agent leaves that job red and the workflow green.
 
 Renewing: generate a new token with the same settings and replace the secret;
 nothing else changes. Replacing `XAI_API_KEY` is the same: the secret only.
@@ -241,7 +247,10 @@ organization has not approved it yet -- a pending fine-grained token can still
 read this public repository, so a fetch succeeds while every write and API
 call fails -- or its repository access or permissions are wrong. The update
 job also stops when `XAI_API_KEY` is empty. The report job and the
-action-pins job do not use that key. *Cannot update workflows*: a push that
+action-pins job do not use that key. The supply-chain review jobs do:
+each one runs a Grok review, and a second Grok agent when the review
+finds something. They file issues and do not push. *Cannot update workflows*:
+a push that
 changes `.github/workflows/` against `main` is refused. The token is not
 given that permission, on purpose. Action pins are the issue "Upstream:
 action pins", and a person applies the patch. The repair graph stops before

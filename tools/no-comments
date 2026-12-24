@@ -47,8 +47,10 @@ clean_files=(
     tools/no-comments
     tools/upstream
     tools/upstream-repair.sh
+    tools/upstream-supply.sh
     tools/tests/upstream-repair.sh
     tools/tests/upstream-actions.sh
+    tools/tests/upstream-supply.sh
     tools/verify
     tabular-center-fmt/tools/verify
     tabular-center-kotlin/tools/central-bundle

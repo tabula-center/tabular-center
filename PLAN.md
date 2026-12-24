@@ -647,6 +647,14 @@ in Kotlin and Swift; what a user must match is compilers, KSP and the JVM.
       `.github/workflows/` is refused before the agents run, and the coder's
       edits there are restored. A branch catching up to workflow files
       already on `main` is not that diff
+- [x] **Supply-chain review of each upstream dependency.**
+      `.github/workflows/upstream-supply.yml` runs one job per
+      `dependencies.toml` entry. `tools/upstream-supply.sh` builds a packet
+      and always runs a Grok review agent. A finding runs a second agent
+      whose solutions are `git apply` diffs in one issue, "Supply chain:
+      <dep>". A clean review closes that issue. Jobs set `continue-on-error`
+      and `fail-fast: false`. The agents do not see `GH_TOKEN` and do not
+      edit the tree. The offline check is `upstream-supply`
 - [x] `compatibility.toml`, backfilled for every release so far from the
       tags (each tag's manifests are the record), and appended by `release`.
       **Done** (expected to work, not yet observed): `tools/compat add`

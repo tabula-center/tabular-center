@@ -1,0 +1,74 @@
+# Daily: review each dependencies.toml entry for supply-chain signals.
+# One job per dependency runs tools/upstream-supply.sh, which always runs a
+# Grok review agent. A finding runs a second agent and opens or updates one
+# issue, "Supply chain: <dep>", with a git apply diff per solution. A clean
+# review closes that issue. The tree is not edited and nothing is pushed.
+#
+# continue-on-error and fail-fast: false let a finding or a crashed agent
+# leave the other jobs running and the workflow green. The job itself is red.
+#
+# The matrix is the keys of dependencies.toml. tools/tests/upstream-supply.sh
+# fails when they drift.
+#
+# Setup: RELEASING.md, "The upstream job". Design: ARCHITECTURE.md 16.
+name: upstream-supply
+
+on:
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    environment: upstream
+    strategy:
+      fail-fast: false
+      matrix:
+        dep: [kotlin, ksp, compose, jvm, rust, iced, rust-gui, swift-tools, swift-tools-examples, swift-syntax]
+    concurrency:
+      group: upstream-supply-${{ matrix.dep }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check UPSTREAM_TOKEN and XAI_API_KEY before doing any work
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::UPSTREAM_TOKEN is empty: add it as a secret of the upstream environment (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          if [ -z "$XAI_API_KEY" ]; then
+            echo "::error::XAI_API_KEY is empty: add it as a secret of the upstream environment (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          if ! login="$(gh api user --jq .login 2>&1)"; then
+            echo "::error::GitHub does not accept UPSTREAM_TOKEN at all ($login): it is mistyped, expired or revoked. Generate a new one (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          push="$(gh api "repos/$GITHUB_REPOSITORY" --jq .permissions.push 2>/dev/null || true)"
+          if [ "$push" != true ]; then
+            echo "::error::UPSTREAM_TOKEN belongs to $login but cannot write to $GITHUB_REPOSITORY: it is awaiting the organization's approval, or its repository access or permissions are wrong (RELEASING.md, The upstream job)"
+            exit 1
+          fi
+          echo "UPSTREAM_TOKEN: $login, with write access to $GITHUB_REPOSITORY"
+          echo "XAI_API_KEY: set"
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Review one dependency
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          DEP: ${{ matrix.dep }}
+        run: nix run .#upstream-supply -- --dep "$DEP"

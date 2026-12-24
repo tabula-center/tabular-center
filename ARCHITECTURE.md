@@ -1022,8 +1022,10 @@ tabular-center/
     ├── deps                     # dependencies.toml: sync it into every manifest, check none drifted
     ├── upstream                 # newer upstream versions; --update applies them, except action pins (network)
     ├── upstream-repair.sh       # Grok coder, Grok reviewer, push, watch ci.yml (network)
+    ├── upstream-supply.sh       # supply-chain review of one dependencies.toml entry (network)
     ├── tests/upstream-repair.sh # that graph, against a stand-in grok and gh
     ├── tests/upstream-actions.sh # the action-pin patch, against a stand-in curl
+    ├── tests/upstream-supply.sh # that review, against a stand-in grok, gh and curl
     ├── no-comments              # the Cleanness rule (§15), over the file types migrated
     └── docs                     # writes doc/, the Pages site: build output, deployed
                                   #   by .github/workflows/pages.yml; `tools/verify
@@ -1464,6 +1466,23 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   Nothing is merged by the job. A check that is still red when the attempts
   are spent leaves the pull request open; the next commit on that branch by
   anyone but `upstream@tabula.center` makes the morning run leave it alone.
+- **`upstream-supply.yml` runs daily** at a different minute from
+  `upstream.yml`, and on demand. One job per `dependencies.toml` entry runs
+  `nix run .#upstream-supply -- --dep NAME`. The job builds a packet (pinned
+  version, newest, checksum or tag commit, compare subjects, release notes,
+  advisories) and always runs one Grok review agent. A verdict of finding
+  runs a second agent that proposes solutions as unified diffs. The script
+  checks each with `git apply --check` and opens or updates one issue,
+  "Supply chain: NAME", with a `git apply` heredoc per solution. A patch
+  that does not apply is still in the issue and marked so. A clean review
+  closes that issue when it is open. The tree is not edited and nothing is
+  pushed. The agents do not see `GH_TOKEN`, and a solution that edits
+  `.github/workflows/` is marked refused. The `grok` pin matches
+  `tools/upstream-repair.sh`. Each job has `continue-on-error` and the
+  matrix has `fail-fast: false`, so a finding or a crashed agent leaves the
+  other dependencies running and the workflow green. The job itself is red.
+  The jobs use `XAI_API_KEY` and `UPSTREAM_TOKEN` from the `upstream`
+  environment.
 - **`pages.yml` deploys the site** that `tools/docs` generates, rendered by
   GitHub's Jekyll action (`jekyll-theme-primer`, per `doc/_config.yml`).
   `doc/` is build output and the site, so `doc/index.md` is the front page.
@@ -1580,8 +1599,10 @@ are here. Grouped by file, so a reader of one finds its reasons in one place.
   as ordinary `fetchurl`s; `upstream`, which asks upstreams for newer versions
   and, with `--update`, runs `tools/deps sync` and those two; `upstream-repair`,
   which runs the Grok coder and reviewer, pushes the update branch and reads
-  the pull request's checks; and `release` and `publish`, which reach the
-  registries. None is a derivation, since a
+  the pull request's checks; `upstream-supply`, which reads one
+  `dependencies.toml` entry, runs a Grok review of that packet, and on a
+  finding opens an issue whose body is a `git apply` patch per solution; and
+  `release` and `publish`, which reach the registries. None is a derivation, since a
   check that reaches the network is not a check. Every app starts by changing to the repository root: they all
   assumed it, and `nix run .#docs` from a subdirectory failed on
   `./tools/docs: No such file` -- the bug was in all four apps at the time.
@@ -2108,6 +2129,13 @@ way it is when that is not obvious:
   group against a stand-in `curl`. The worktree stays clean, and the report's
   patch applies with `git apply`. A run that does not build the pin scratch
   exits 0, and an unknown group exits 2. The check never calls GitHub.
+- `upstream-supply`: `tools/tests/upstream-supply.sh` runs
+  `tools/upstream-supply.sh` against a stand-in grok, gh and curl. A clean
+  verdict calls the review agent once and files nothing. A finding calls the
+  solutions agent, and the issue body holds one `git apply` patch per
+  solution. A patch that does not apply is still filed. An agent that exits
+  non-zero files nothing. `--list` matches `dependencies.toml` and the
+  workflow matrix. The check never calls Grok or GitHub.
 
 **Rust.**
 - `fmt` and `clippy` cover both cargo workspaces (the examples sit outside
