@@ -3,5 +3,9 @@
 ctx:
 
 {
-  default = ctx.mkShell "swift" (ctx.swiftPkgs ++ [ ctx.pkgs.curl ]);
+  default = ctx.mkShell "swift" (
+    ctx.lib.optionals (!ctx.pkgs.stdenv.hostPlatform.isDarwin) [ ctx.swiftIcuLink ]
+    ++ ctx.swiftPkgs
+    ++ [ ctx.pkgs.curl ]
+  );
 }

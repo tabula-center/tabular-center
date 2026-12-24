@@ -5,6 +5,14 @@
 # of the arrangement that compiles and runs on Linux and Darwin; each choice,
 # and the failure that forced it, is ARCHITECTURE.md 16, "Nix: Swift". A check
 # sees this directory, spec/ and .editorconfig.
+#
+# Linux's libicucore.so records DT_NEEDED on the ICU libraries and exports
+# none of their symbols. Foundation's undefined references resolve at load
+# time through that chain, and bfd still rejects them at link time. Darwin's
+# libicucore re-exports, so the allowance is Linux-only. The manifest loader
+# invokes swiftc by the name on PATH, and the driver then looks beside that
+# executable for swift and swift-autolink-extract. The wrapper bin therefore
+# holds the whole toolchain, with only swiftc rewritten to pass the flag.
 { self, system, nixpkgs, nixpkgs-swift }:
 
 let
@@ -48,15 +56,24 @@ let
     else null;
 
 
-  swiftAvailable = stdenv.isDarwin || builtins.hasAttr "swift" swiftPkgsSet;
+  swiftAvailable = stdenv.hostPlatform.isDarwin || builtins.hasAttr "swift" swiftPkgsSet;
 
   swiftChecked = swiftAvailable;
 
-  swiftLibOnly = lib.optionals (builtins.hasAttr "swiftPackages" swiftPkgsSet) (
-    lib.filter (x: x != null) (
-      map (n: swiftPkgsSet.swiftPackages.${n} or null) [ "swift-unwrapped" ]
-    )
-  );
+  swiftIcuLink = pkgs.runCommand "swiftc-icu-link" { } ''
+    mkdir -p "$out/bin"
+    for tool in ${swiftPkgsSet.swift}/bin/*; do
+      name="''${tool##*/}"
+      if [ "$name" = swiftc ]; then
+        printf '%s\n' '#!${pkgs.runtimeShell}' \
+          'exec ${swiftPkgsSet.swift}/bin/swiftc -Xlinker --allow-shlib-undefined "$@"' \
+          > "$out/bin/swiftc"
+        chmod +x "$out/bin/swiftc"
+      else
+        ln -s "$tool" "$out/bin/$name"
+      fi
+    done
+  '';
 
   swiftBase = lib.optionals swiftAvailable [
     swiftPkgsSet.swift
@@ -64,19 +81,16 @@ let
     swiftPkgsSet.stdenv.cc
   ];
 
-  swiftBaseLibraryPath = lib.concatStringsSep ":" (
-    lib.concatMap (p: [ "${p}/lib" "${p}/lib/swift/linux" ]) (swiftBase ++ swiftLibOnly)
-  );
-
   swiftPkgs = swiftBase
     ++ lib.optionals (builtins.hasAttr "swiftpm" swiftPkgsSet) [
       (if swiftpmPluginSupport != null then swiftpmPluginSupport else swiftPkgsSet.swiftpm)
     ]
-    ++ lib.optionals (builtins.hasAttr "swift-format" swiftPkgsSet) [ swiftPkgsSet.swift-format ];
+    ++ lib.optionals (builtins.hasAttr "swift-format" swiftPkgsSet) [ swiftPkgsSet.swift-format ]
+    ++ lib.optionals (!stdenv.hostPlatform.isDarwin && swiftAvailable) [ swiftIcuLink ];
 
 
   swiftLibraryPath = lib.concatStringsSep ":" (
-    lib.concatMap (p: [ "${p}/lib" "${p}/lib/swift/linux" ]) (swiftPkgs ++ swiftLibOnly)
+    lib.concatMap (p: [ "${p}/lib" "${p}/lib/swift/linux" ]) swiftPkgs
   );
 
   swiftSetup = ''
@@ -130,11 +144,13 @@ let
 in
 {
   inherit self system pkgs lib has specSrc langSrc editorconfig swiftAvailable swiftChecked swiftPkgs
-    swiftLibraryPath swiftSetup swiftDeps swiftpmPluginSupport commonInputs
+    swiftLibraryPath swiftSetup swiftDeps swiftpmPluginSupport swiftIcuLink commonInputs
     mkCheck mkShell;
 
   toolchain = {
-    inputs = lib.optionals swiftChecked swiftPkgs;
+    inputs = lib.optionals swiftChecked (
+      lib.optionals (!stdenv.hostPlatform.isDarwin) [ swiftIcuLink ] ++ swiftPkgs
+    );
     env = { NIX_CC = "${pkgs.stdenv.cc}"; NIX_CC_USE_RESPONSE_FILE = "0"; };
     setup = lib.optionalString swiftChecked swiftSetup;
     available = swiftChecked;

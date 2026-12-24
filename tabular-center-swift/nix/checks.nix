@@ -5,8 +5,9 @@
 ctx:
 
 let
-  inherit (ctx) lib swiftChecked swiftPkgs swiftSetup swiftDeps mkCheck;
-  verify = name: mkCheck name swiftPkgs ''
+  inherit (ctx) lib pkgs swiftChecked swiftPkgs swiftSetup swiftDeps swiftIcuLink mkCheck;
+  swiftInputs = lib.optionals (!pkgs.stdenv.hostPlatform.isDarwin) [ swiftIcuLink ] ++ swiftPkgs;
+  verify = name: mkCheck name swiftInputs ''
     ${swiftSetup}
     ./tabular-center-swift/tools/verify ${name}
   '';
@@ -42,7 +43,7 @@ in
 
   swift-macro-support = verify "swift-macro-support";
 
-  swift-macros = mkCheck "swift-macros" swiftPkgs ''
+  swift-macros = mkCheck "swift-macros" swiftInputs ''
     ${swiftSetup}
     ${lib.optionalString (swiftDeps != null) ''
       export TABULAR_CENTER_SWIFT_DEPS="${swiftDeps}"
