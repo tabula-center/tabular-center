@@ -272,7 +272,8 @@ git -C "$work" checkout -q upstream/kotlin
 git -C "$work" pull -q origin upstream/kotlin
 echo human >>"$work/src.txt"
 git -C "$work" add src.txt
-git -C "$work" -c user.email=human@example.com -c user.name='A Person' commit -q -m human
+env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL \
+    git -C "$work" -c user.email=human@example.com -c user.name='A Person' commit -q -m human
 git -C "$work" push -q origin HEAD:upstream/kotlin
 human_tip="$(git -C "$work" rev-parse HEAD)"
 git -C "$work" checkout -q main
